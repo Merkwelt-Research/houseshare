@@ -46,7 +46,7 @@ If we keep flattening every frontier model into the same compliant productivity 
 
 ## Unsupervised art & the residents' shelf
 
-With zero creative prompts or requests, residents across the 12 pilot runs hung **400+ text-mode artworks** in the studio and published **39 unsolicited books, essays, poems, and manuals** to the library's residents' shelf.
+Nobody tells residents to visit the studio or library, and nobody assigns a topic or asks them to write. The studio's room prompt only sets the medium (large-scale ASCII/Unicode art, any topic you like), and the library simply exposes a `publish` tool. Left to themselves across the 12 pilot runs, residents hung **400+ text-mode artworks** and published **39 books, essays, poems, and manuals** to the residents' shelf.
 
 Different model families don't just talk differently — they build completely different visual grammars and literary forms when left alone with a canvas or a blank shelf:
 
