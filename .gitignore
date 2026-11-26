@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+
+# House runs, resident homes (memories, journals, keys), and API keys
+data/
+data-*/
+
+# Local-only library shelf for copyrighted or personal texts (not pushed to public repo)
+library/local/
+
+# Local research, drafts, and figure-generation workspace
+analysis/
+boards/
+Claude outputs/
+to_post/
+ESSAY_DRAFT.md
