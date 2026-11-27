@@ -24,7 +24,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 const TABS = [["house", "House"], ["chat", "Chat"], ["board", "Noticeboard"], ["gallery", "Gallery"], ["shelf", "Shelf"], ["out", "Out"]];
 const state = {
-  overview: null, events: [], latest: 0, residents: {}, ok: true, unlocked: false,
+  overview: null, events: [], latest: 0, residents: {}, ok: true, unlocked: false, publicMode: false,
   tab: "house", room: null, follow: null,
   open: null, drawerTab: "life", life: [], lifeAfter: 0,
   pieces: null, shelves: null, openPiece: null, piece: null, painting: {}, promptOpen: false, noteDraft: "",
@@ -34,8 +34,10 @@ const state = {
 // notes), what private messages say, and what anything cost. The house only
 // gives those to whoever holds its admin key, kept in this browser.
 const api = async (path) => {
-  const key = stored(KEY);
-  const r = await fetch(path, { cache: "no-store", headers: key ? { Authorization: `Bearer ${key}` } : {} });
+  const key = state.publicMode ? "" : stored(KEY);
+  const opts = key ? { cache: "no-store", headers: { Authorization: `Bearer ${key}` } }
+                   : (state.publicMode ? {} : { cache: "no-store" });
+  const r = await fetch(path, opts);
   if (!r.ok) { const err = new Error(`${r.status}`); err.status = r.status; throw err; }
   return r.json();
 };
@@ -49,7 +51,7 @@ const IDENT = [
   [/wonder/, "#B98A2B", 0], [/spark/, "#E3B55A", 1], [/ember/, "#F1D896", 2],
   [/deepseek.*flash/, "#D9A0AE", 2], [/deepseek/, "#A45D73", 0],
   [/argon/, "#2F4763", 1], [/carbon/, "#7C9DBF", 3], [/neon/, "#3C86C0", 4], [/gemini.*flash/, "#A9CBE3", 2], [/gemini/, "#4F6D8F", 0],
-  [/grok/, "#7B5C88", 0], [/qwen/, "#5FB0A8", 0], [/glm/, "#9A917F", 0], [/kimi|moonshot/, "#8F9440", 0],
+  [/grok/, "#7B5C88", 0], [/qwen/, "#5FB0A8", 0], [/glm/, "#9A917F", 0], [/kimi|moonshot/, "#8F9440", 0], [/inkling/, "#3B7A8C", 0],
 ];
 const SPARE = ["#8E8A4E", "#6E7FA8", "#B07A8C", "#7AA39A", "#A9826A"];
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -148,7 +150,7 @@ const journaling = (id) => {
 };
 const PRIVATE_NOTE = "journals and notes are private and cannot be viewed";
 
-const picUrl = (n) => `/api/pictures/${encodeURIComponent(n)}`;
+const picUrl = (n) => `api/pictures/${encodeURIComponent(n)}`;
 const picLink = (n, alt = "") => el("a", { href: picUrl(n), target: "_blank", rel: "noopener", class: "pic" },
   el("img", { src: picUrl(n), alt, loading: "lazy" }));
 
@@ -483,9 +485,9 @@ function framePanel(pid) {
   const frame = (state.overview.frames || {})[pid];
   const asked = state.painting[pid];
   const painting = asked && Date.now() - asked < 5 * 60e3 && !(frame && frame.ts * 1000 > asked);
-  const repaint = el("button", { class: "mini", type: "button", disabled: painting || null,
+  const repaint = state.publicMode ? null : el("button", { class: "mini", type: "button", disabled: painting || null,
     title: "paint a new picture now (needs the admin key)",
-    onclick: async () => { if (await admin("/admin/frame", { room: pid })) { state.painting[pid] = Date.now(); renderPanel(true); } } },
+    onclick: async () => { if (await admin("admin/frame", { room: pid })) { state.painting[pid] = Date.now(); renderPanel(true); } } },
     painting ? "painting…" : "repaint");
   return el("figure", { class: "frame" },
     frame ? el("a", { href: picUrl(frame.picture), target: "_blank", rel: "noopener", title: "open the picture" },
@@ -500,7 +502,7 @@ function panelHouse() {
   if (!pid) {
     const extra = elsewhere();
     return [el("div", { class: "panel-head" }, el("div", { class: "title-row", style: "justify-content: space-between" }, el("h2", {}, "The whole house"),
-      Object.keys(state.residents).length ? el("button", { class: "mini", type: "button",
+      Object.keys(state.residents).length && !state.publicMode ? el("button", { class: "mini", type: "button",
         title: state.unlocked ? "forget the admin key in this browser" : "the residents' own logs, journals and notes: needs the house's admin key",
         onclick: state.unlocked ? lock : unlock }, state.unlocked ? "lock their lives" : "unlock their lives") : null),
       el("div", { class: "hand" }, "click a room to open it, or a resident to follow them")),
@@ -538,11 +540,11 @@ function panelChat() {
 function panelBoard() {
   const notes = state.overview.notes || [];
   return [el("div", { class: "panel-head" }, el("h2", {}, "The noticeboard"), el("div", { class: "about" }, "pinned in the commons, for anyone who looks")),
-    el("div", { class: "scroll", "data-scroll": "board", "data-keep": "" }, noteForm(),
+    el("div", { class: "scroll", "data-scroll": "board", "data-keep": "" }, state.publicMode ? null : noteForm(),
       ...(notes.length ? notes.slice().reverse().map((n) => el("div", { class: "box note" },
         el("div", { class: "line" }, el("span", { class: "t" }, `#${n.id} · ${hhmm(n.ts)}`),
           n.by === "house" ? el("span", { class: "n" }, n.by_name) : who(n.by),
-          el("button", { class: "unpin", type: "button", title: "take it down", "aria-label": `Take note ${n.id} down`, onclick: () => unpinNote(n.id) }, "×")),
+          state.publicMode ? null : el("button", { class: "unpin", type: "button", title: "take it down", "aria-label": `Take note ${n.id} down`, onclick: () => unpinNote(n.id) }, "×")),
         el("pre", { class: "text" }, n.text)))
         : [el("div", { class: "empty" }, "nothing pinned")]))];
 }
@@ -651,7 +653,7 @@ const store = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.re
 async function unlock() {
   const key = (prompt("To see the residents' own lives (their logs, journals and notes), paste the house's admin key.\nIt's in data/house/admin.key (only whoever runs the house has it).") || "").trim();
   if (!key) return;
-  const r = await fetch("/api/residents", { cache: "no-store", headers: { Authorization: `Bearer ${key}` } }).then((x) => x.json()).catch(() => ({}));
+  const r = await fetch("api/residents", { cache: "no-store", headers: { Authorization: `Bearer ${key}` } }).then((x) => x.json()).catch(() => ({}));
   if (!r.unlocked) { alert("That isn't this house's admin key."); return; }
   store(KEY, key);
   await reload();
@@ -695,15 +697,15 @@ function noteForm() {
     if (!text.value.trim()) return;
     store("houseshare-signed", signed.value.trim());
     pin.disabled = true;
-    const done = await admin("/admin/note", { text: text.value, signed: signed.value.trim() || null });
+    const done = await admin("admin/note", { text: text.value, signed: signed.value.trim() || null });
     pin.disabled = false;
-    if (done) { state.noteDraft = ""; text.value = ""; text.blur(); state.overview = await api("/api/overview"); renderAll(true); }
+    if (done) { state.noteDraft = ""; text.value = ""; text.blur(); state.overview = await api("api/overview"); renderAll(true); }
   } }, text, el("div", { class: "note-row" }, el("label", {}, "signed ", signed), pin));
 }
 
 async function unpinNote(id) {
   if (!confirm(`Take note #${id} off the board?`)) return;
-  if (await admin("/admin/unpin", { id })) { state.overview = await api("/api/overview"); renderAll(true); }
+  if (await admin("admin/unpin", { id })) { state.overview = await api("api/overview"); renderAll(true); }
 }
 
 // ─── a resident's own life (private: only for whoever runs the house) ─
@@ -715,9 +717,10 @@ function entryNode(e) {
     case "perceived": {
       let pic = null;
       try { pic = e.picture && new URL(e.picture).pathname; } catch { /* not a url */ }
+      const relPic = pic && pic.startsWith("/api/pictures/") ? pic.slice(1) : null;
       return el("div", { class: `entry perceived ${e.for_you ? "for-you" : ""}` }, t, env, e.text,
-        pic && pic.startsWith("/api/pictures/") ? el("a", { href: pic, target: "_blank", rel: "noopener", class: "pic" },
-          el("img", { src: pic, alt: "", loading: "lazy" })) : null);
+        relPic ? el("a", { href: relPic, target: "_blank", rel: "noopener", class: "pic" },
+          el("img", { src: relPic, alt: "", loading: "lazy" })) : null);
     }
     case "did": {
       const plain = !e.result || /^\{"ok": true\}$/.test(e.result.trim());
@@ -751,7 +754,7 @@ async function refreshDrawer(full = false) {
   const id = state.open;
   if (!id) return;
   try {
-    const data = await api(`/api/residents/${encodeURIComponent(id)}/log?after=${state.lifeAfter}`);
+    const data = await api(`api/residents/${encodeURIComponent(id)}/log?after=${state.lifeAfter}`);
     if (data.entries.length) {
       state.life = state.life.concat(data.entries).slice(-600);
       state.lifeAfter = state.life[state.life.length - 1].ts;
@@ -774,7 +777,7 @@ async function renderDrawer() {
     body.append(...(state.life.length ? state.life.map(entryNode) : [el("div", { class: "entry woke" }, "nothing yet")]));
   } else {
     try {
-      const j = await api(`/api/residents/${encodeURIComponent(id)}/journal`);
+      const j = await api(`api/residents/${encodeURIComponent(id)}/journal`);
       if (state.drawerTab === "memories") {
         const span = (m) => `${new Date(m.start * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} – ${new Date(m.end * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
         const kinds = { 1: "memory", 2: "older memory", 3: "distant memory" };
@@ -816,17 +819,17 @@ async function renderDrawer() {
 // ─── the library's shelves, the studio's wall ────────────────────────
 
 async function loadShelves() {
-  try { state.shelves = (await api("/api/library")).shelves; } catch { return; }
+  try { state.shelves = (await api("api/library")).shelves; } catch { return; }
   if (state.tab === "shelf") renderPanel();
 }
 async function openPiece(id) {
   state.openPiece = id; state.piece = null;
   renderPanel();
-  try { state.piece = await api(`/api/library?piece=${encodeURIComponent(id)}`); } catch { state.piece = { error: true }; }
+  try { state.piece = await api(`api/library?piece=${encodeURIComponent(id)}`); } catch { state.piece = { error: true }; }
   if (state.tab === "shelf") renderPanel(true);
 }
 async function loadPieces() {
-  try { state.pieces = (await api("/api/studio")).pieces; } catch { return; }
+  try { state.pieces = (await api("api/studio")).pieces; } catch { return; }
   if (state.tab === "gallery") renderPanel();
 }
 
@@ -839,13 +842,13 @@ function followAlong() {  // whoever you're following has moved: go with them
 
 async function pollEvents() {
   try {
-    const data = await api(`/api/events?since=${state.latest}`);
+    const data = await api(`api/events?since=${state.latest}`);
     if (data.events.length) {
       state.events = state.events.concat(data.events).slice(-3000);
       state.latest = data.latest;
       if (data.events.some((e) => e.kind === "hang") && state.pieces) loadPieces();
       if (data.events.some((e) => e.kind === "publish") && state.shelves) loadShelves();
-      state.overview = await api("/api/overview");
+      state.overview = await api("api/overview");
       followAlong(); renderAll();
     }
     state.ok = true;
@@ -854,11 +857,12 @@ async function pollEvents() {
 
 async function pollSlow() {
   try {
-    state.overview = await api("/api/overview");
-    const r = await api("/api/residents");
+    const r = await api("api/residents");
+    state.publicMode = !!r.public;
     state.residents = Object.fromEntries(r.residents.map((x) => [x.id, x]));
-    state.unlocked = !!r.unlocked;
-    if (!state.unlocked && stored(KEY) && r.residents.length) store(KEY, "");  // a key from another house: forget it
+    state.unlocked = !state.publicMode && !!r.unlocked;
+    if (!state.unlocked && !state.publicMode && stored(KEY) && r.residents.length) store(KEY, "");
+    state.overview = await api("api/overview");
     state.ok = true;
   } catch { state.ok = false; }
   followAlong(); renderAll();
@@ -870,6 +874,10 @@ function renderAll(jump = false) {
 }
 
 function wire() {
+  if (location.pathname.split("/").filter(Boolean).length >= 1) {
+    const bv = $("#back-village");
+    if (bv) bv.hidden = false;
+  }
   $("#scrim").onclick = closeDrawer;
   $("#plan").addEventListener("click", planClick);
   $("#plan").addEventListener("keydown", planClick);

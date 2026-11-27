@@ -140,7 +140,7 @@ def narrate(w):
     w.listeners.append(show)
 
 
-async def serve_house(w, host, port, quiet=False):
+async def serve_house(w, host, port, quiet=False, public_mode=False):
     """The house, open. `quiet` leaves the picture frames and the clock in the
     hall stopped (a debrief: nothing happens but what the people in it do)."""
     import uvicorn
@@ -158,7 +158,7 @@ async def serve_house(w, host, port, quiet=False):
               for room in ("commons", "studio", "library")]
     w.trips.configure(s.get("narrator_model"), s.get("narrations_per_day"))
     w.trips.illustrate_postcards(pictures, s.get("postcard_model"), s.get("postcard_pictures_per_day"))
-    _, app = build(w, HOMES_DIR, pictures, () if quiet else frames)
+    _, app = build(w, HOMES_DIR, pictures, () if quiet else frames, public_mode=public_mode)
     print(f"  pictures: {pictures.model}, up to {pictures.per_day} a day")
     when = (f"every {frames[0].every} messages" if frames[0].times is None else
             "on waking (the whole day before)" + "".join(f", at {h:02d}:{m:02d}" for h, m in frames[0].times)
@@ -255,7 +255,7 @@ async def run_residents(poll, only=None, stop=None):
 def run(args):
     async def both():
         w = world()
-        house = asyncio.create_task(serve_house(w, args.host, args.port))
+        house = asyncio.create_task(serve_house(w, args.host, args.port, public_mode=bool(getattr(args, "public", False))))
         await asyncio.sleep(1.0)
         try:
             await run_residents(args.poll)
@@ -269,7 +269,7 @@ def run(args):
 
 def house(args):
     try:
-        asyncio.run(serve_house(world(), args.host, args.port))
+        asyncio.run(serve_house(world(), args.host, args.port, public_mode=bool(getattr(args, "public", False))))
     except KeyboardInterrupt:
         pass
 
@@ -585,6 +585,7 @@ def main():
         p.add_argument("--host", default="127.0.0.1")
         p.add_argument("--port", type=int, default=PORT)
         p.add_argument("--poll", type=float, default=15, help="seconds between checks for what's new")
+        p.add_argument("--public", action="store_true", help="public observer mode (hides admin UI controls)")
         p.set_defaults(fn=fn)
     p = sub.add_parser("residents")
     p.add_argument("--poll", type=float, default=15)

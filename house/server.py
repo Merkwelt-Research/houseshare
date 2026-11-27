@@ -39,11 +39,13 @@ def _result(value):
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
-def build(world: World, homes_dir=None, pictures=None, frames=()):
+def build(world: World, homes_dir=None, pictures=None, frames=(), public_mode=False):
     """The MCP server and the ASGI app for one World. With `homes_dir`, the
     observer page can also show the residents' own lives (read-only).
     `pictures` makes the images posted to the house chat (default settings
-    if not given); `frames` are the picture frames on the walls."""
+    if not given); `frames` are the picture frames on the walls.
+    With `public_mode`, the observer UI hides admin controls and public GET
+    responses carry short edge-cache headers."""
     server = MCPServer("liminal-houseshare", instructions=INSTRUCTIONS)
     pictures = pictures or Pictures(world)
 
@@ -244,44 +246,71 @@ def build(world: World, homes_dir=None, pictures=None, frames=()):
             return [public(v) for v in thing]
         return thing
 
+    import time as _time
+    _pub_cache = {}  # key -> (ts, payload)
+    PUB_HEADERS = {"Cache-Control": "public, max-age=2, s-maxage=3"}
+    PRIV_HEADERS = {"Cache-Control": "private, no-store"}
+
+    def cached_public(key, fn, ttl=2.0):
+        now = _time.monotonic()
+        hit = _pub_cache.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        val = fn()
+        if len(_pub_cache) > 64:
+            _pub_cache.clear()
+        _pub_cache[key] = (now, val)
+        return val
+
     @server.custom_route("/api/overview", methods=["GET"])
     async def overview(request: Request):
-        return JSONResponse(world.overview() if admin(request) else public(world.overview()))
+        if admin(request):
+            return JSONResponse(world.overview(), headers=PRIV_HEADERS)
+        data = cached_public(("overview", world.state["seq"]), lambda: public(world.overview()))
+        return JSONResponse(data, headers=PUB_HEADERS)
 
     @server.custom_route("/api/studio", methods=["GET"])
     async def studio(request: Request):
-        return JSONResponse({"pieces": world.studio.overview()})
+        data = cached_public(("studio", world.state["seq"]), lambda: {"pieces": world.studio.overview()}, ttl=5.0)
+        return JSONResponse(data, headers=PUB_HEADERS)
 
     @server.custom_route("/api/pictures/{name}", methods=["GET"])
     async def picture(request: Request):
         path = pictures.path(request.path_params["name"])
         if not path:
             return Response("not found", status_code=404)
-        return FileResponse(path, headers={"Cache-Control": "max-age=604800"})
+        return FileResponse(path, headers={"Cache-Control": "public, max-age=604800"})
 
     @server.custom_route("/api/library", methods=["GET"])
     async def library(request: Request):
         piece = request.query_params.get("piece")
         if piece:
             try:
-                return JSONResponse(world.library.piece_for_observer(piece))
+                return JSONResponse(world.library.piece_for_observer(piece), headers=PUB_HEADERS)
             except HouseError as e:
                 return JSONResponse({"error": str(e)}, status_code=404)
-        return JSONResponse({"shelves": world.library.overview()})
+        data = cached_public(("library", world.state["seq"]), lambda: {"shelves": world.library.overview()}, ttl=5.0)
+        return JSONResponse(data, headers=PUB_HEADERS)
 
     @server.custom_route("/api/events", methods=["GET"])
     async def events(request: Request):
         since = int(request.query_params.get("since", 0) or 0)
-        items = [e for e in world.events if e["id"] > since][-500:]
         if admin(request):
+            items = [e for e in world.events if e["id"] > since][-500:]
             return JSONResponse({"latest": world.state["seq"], "unlocked": True, "events": [
-                {**e, "line": world.line(e)} for e in items]})
+                {**e, "line": world.line(e)} for e in items]}, headers=PRIV_HEADERS)
 
-        def shown(e):
-            if e["kind"] in ("dm", "poke"):
-                e = {**e, "text": "", "private": True}
-            return public({**e, "line": world.line(e)})
-        return JSONResponse({"latest": world.state["seq"], "unlocked": False, "events": [shown(e) for e in items]})
+        def build_public():
+            items = [e for e in world.events if e["id"] > since][-500:]
+            out = []
+            for e in items:
+                if e["kind"] in ("dm", "poke"):
+                    e = {**e, "text": "", "private": True}
+                out.append(public({**e, "line": world.line(e)}))
+            return {"latest": world.state["seq"], "unlocked": False, "events": out}
+
+        data = cached_public(("events", since, world.state["seq"]), build_public)
+        return JSONResponse(data, headers=PUB_HEADERS)
 
     # ─── managing the house while it runs (guest passes) ────────────────
 
@@ -337,7 +366,7 @@ def build(world: World, homes_dir=None, pictures=None, frames=()):
         return JSONResponse({"ok": True})
 
     from observer.api import add_routes
-    add_routes(server, world, homes_dir)
+    add_routes(server, world, homes_dir, public_mode=public_mode)
     if homes_dir:  # the house can see when its residents are asleep (their homes are on this disk)
         from observer.api import _summary
         from resident.home import Home

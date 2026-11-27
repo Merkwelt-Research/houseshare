@@ -54,12 +54,13 @@ def _summary(home):
     }
 
 
-def add_routes(server, world, homes_dir=None):
+def add_routes(server, world, homes_dir=None, public_mode=False):
     def yours(request):
         """Whether whoever's asking holds the house's admin key."""
         return request.headers.get("authorization", "") == f"Bearer {world.admin_key}"
 
     locked = JSONResponse({"error": "private: this needs the house's admin key"}, status_code=403)
+    _res_cache = [0.0, None]  # (monotonic ts, public residents payload)
 
     @server.custom_route("/", methods=["GET"])
     async def index(request: Request):
@@ -83,13 +84,21 @@ def add_routes(server, world, homes_dir=None):
 
     @server.custom_route("/api/residents", methods=["GET"])
     async def residents(request: Request):
+        unlocked = yours(request)
+        if not unlocked:
+            now = time.monotonic()
+            if _res_cache[1] is not None and now - _res_cache[0] < 2.0:
+                return JSONResponse(_res_cache[1], headers={"Cache-Control": "public, max-age=2, s-maxage=3"})
         homes = _homes(homes_dir)
         today = datetime.now().strftime("%Y-%m-%d")
-        unlocked = yours(request)
         summaries = [_summary(h) for h in homes.values()]
         if not unlocked:
             summaries = [{k: v for k, v in s.items() if k not in PRIVATE} for s in summaries]
-        return JSONResponse({"today": today, "unlocked": unlocked, "residents": summaries})
+            payload = {"today": today, "unlocked": False, "public": bool(public_mode), "residents": summaries}
+            _res_cache[0], _res_cache[1] = time.monotonic(), payload
+            return JSONResponse(payload, headers={"Cache-Control": "public, max-age=2, s-maxage=3"})
+        return JSONResponse({"today": today, "unlocked": True, "public": bool(public_mode), "residents": summaries},
+                            headers={"Cache-Control": "private, no-store"})
 
     @server.custom_route("/api/residents/{rid}/log", methods=["GET"])
     async def log(request: Request):

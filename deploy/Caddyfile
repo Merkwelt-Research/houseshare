@@ -1,0 +1,44 @@
+# Caddyfile for house.merkwelt.org (Hetzner Ubuntu + Cloudflare Free)
+# Install Caddy: sudo apt install -y caddy
+# Copy to:       /etc/caddy/Caddyfile
+# Reload:        sudo systemctl reload caddy
+
+house.merkwelt.org {
+    encode zstd gzip
+
+    # Security headers
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options SAMEORIGIN
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+
+    # Redirect bare /house-1 -> /house-1/ so relative paths (static/, api/) resolve cleanly
+    redir /house-1 /house-1/ permanent
+
+    # Hard-block private/admin/MCP routes on the public internet
+    # (Administer via SSH tunnel: ssh -L 8771:127.0.0.1:8771 root@<vps-ip>)
+    @blocked_house1 {
+        path /house-1/admin* /house-1/mcp* /house-1/api/residents/*/log /house-1/api/residents/*/journal
+    }
+    respond @blocked_house1 "Forbidden" 403
+
+    # House 1 live observer (uvicorn bound to 127.0.0.1:8771 with --public)
+    handle_path /house-1/* {
+        reverse_proxy 127.0.0.1:8771
+    }
+
+    # --- Add future houses the same way ---
+    # redir /house-2 /house-2/ permanent
+    # @blocked_house2 path /house-2/admin* /house-2/mcp* /house-2/api/residents/*/log /house-2/api/residents/*/journal
+    # respond @blocked_house2 "Forbidden" 403
+    # handle_path /house-2/* {
+    #     reverse_proxy 127.0.0.1:8772
+    # }
+
+    # Village landing / directory page at house.merkwelt.org/
+    handle {
+        root * /var/www/house
+        file_server
+    }
+}

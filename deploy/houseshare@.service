@@ -1,0 +1,29 @@
+# Parameterized systemd service for running one or more Liminal Houseshare houses.
+# Copy to: /etc/systemd/system/houseshare@.service
+# Create env file per house: /etc/houseshare/house-1.env
+# Enable & start: sudo systemctl daemon-reload && sudo systemctl enable --now houseshare@house-1
+# View live log:  journalctl -u houseshare@house-1 -f
+
+[Unit]
+Description=Liminal Houseshare (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=houseshare
+Group=houseshare
+WorkingDirectory=/srv/houseshare/app
+EnvironmentFile=/etc/houseshare/%i.env
+ExecStart=/srv/houseshare/app/.venv/bin/python houseshare.py run --host 127.0.0.1 --port ${PORT} --poll ${POLL} --public
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# Basic hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
