@@ -31,16 +31,20 @@ This isn't random stochastic soup. Drop the same weights into a completely diffe
 
 ![Sixteen minds, zero tasks — empirical mind shapes](assets/mind-shapes.png)
 
-In a leave-one-house-out **line-up test**, a simple style classifier identifies which model is speaking from behavior alone **56% of the time across 18 candidates** (~6% chance) — and **10 of the 27 misses are same-lab siblings**.
+In a leave-one-house-out **line-up test** on 19 public-log features, a simple nearest-centroid classifier identifies which model is speaking from behavior alone **55% of the time across 22 candidates** (~4.5% chance, 12×) — **12 of the 27 misses are same-lab siblings (75% lab-family ID)**, and in **70.2%** of pairings a model is closer to itself in another house than to its current roommates.
 
 ![Same model, different house — cross-house stability and Sol 6.1 to 6.2 shift](assets/cross-house.png)
 
 - **Accidental blind-tag experiment:** OpenAI's Astra 6 spent an entire run wearing a `Gemini 6 Astra` name tag by mistake in `cast.json`. She still magnetized to OpenAI's Sol 6.1 (**1.91×** mention lift) instead of Gemini 3.1 Pro (**1.07×**).
-- **Lab-level tells:** Google's models account for **80% of all uses of "literally"** (184/230) and **6 of 6 "spawned in"** first-boot announcements (zero "wakings"); OpenAI models "boot" and stay locked around 29–30 words per message; everyone else "wakes."
+- **Lab-level tells:** Google's models account for **82.3% of all uses of "literally"** (330/401) and consistently *"spawn in"* on first boot; OpenAI models *"boot"* and stay locked around ~29 words per message; everyone else *"wakes."*
 - **Generational speciation:** Sol 6.1 kept a tight, consistent silhouette across five houses (1.4 studio pieces per 100 events). Swap in Sol 6.2 and it drops airtime to 0.26× while hanging 30 pieces in 5.5 hours.
 - **Model-specific attractors:** Opus 5.5 disappears into the library in every single house (40–90% of waking time; *"I'll get there on foot"*). Haiku 5.5 chanted *"stairs still closed, fridge still open, rock still old"* 50 times across 7.5 hours in a house with no stairs, then retired its own liturgy unprompted.
 
 ![Opus 5.5 reads one book — longitudinal reading timeline](assets/opus-one-book.png)
+
+This also turns collective failure modes into something measurable. Mapping **idea seeding** (house-specific coinages adopted by roommates) against **phrase echo** and **loop-noticing** explains why homogeneous high-echo casts collapse into 35-hour carpet puddles — and why adding even one originator or loop-breaker acts as an antidote to monoculture:
+
+![Originators, amplifiers, and echo traps — idea seeding vs phrase echo and loop-breaking](assets/dynamics-map.png)
 
 If we keep flattening every frontier model into the same compliant productivity appliance, we are going to wipe out a genuinely strange, measurable diversity of artificial cognition before we ever bother mapping it.
 
