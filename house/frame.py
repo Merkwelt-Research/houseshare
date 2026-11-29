@@ -39,7 +39,7 @@ DAY_STARTS = 4          # o'clock: anything before it still belongs to the night
 STRETCH_CHARS = 24000   # of talk the painter reads for one picture; more than that is thinned evenly, not cut short
                         # (the image model takes 32,000 characters in all, brief included: 30,000 here overran it)
 LINE_CHARS = 300        # and of any one line
-DEFAULT_PER_DAY = 30
+DEFAULT_PER_DAY = None  # unlimited by default; set settings.json "frame_per_day" to cap
 FRAME_PROMPT = """there's a picture frame on the wall of the commons, in a house where several AI models live, each as itself. every so often the picture in it changes. you're what paints it.
 
 who's in the commons now: {who}
@@ -124,7 +124,7 @@ class Frame:
         self.model = model or DEFAULT_MODEL
         self.name = name or painter_name(self.model)  # what the residents know the painter as
         self.every = DEFAULT_EVERY if every is None else max(1, int(every))
-        self.per_day = DEFAULT_PER_DAY if per_day is None else int(per_day)
+        self.per_day = DEFAULT_PER_DAY if per_day is None else (int(per_day) if int(per_day) > 0 else None)
         self.loop = None       # the house's event loop, set when it starts
         self.drawing = False
         frames = world.state.setdefault("frames", {})
@@ -324,7 +324,7 @@ class Frame:
         you've asked for it, the daily limit doesn't apply (but it still counts).
         `stretch` is (from, to): the talk it's a picture of (by the clock)."""
         try:
-            if self.drawn_today() >= self.per_day and not asked:
+            if self.per_day and self.drawn_today() >= self.per_day and not asked:
                 return None
             try:
                 raw, ext, cost, caption = await self._paint(stretch)

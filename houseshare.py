@@ -159,13 +159,15 @@ async def serve_house(w, host, port, quiet=False, public_mode=False):
     w.trips.configure(s.get("narrator_model"), s.get("narrations_per_day"))
     w.trips.illustrate_postcards(pictures, s.get("postcard_model"), s.get("postcard_pictures_per_day"))
     _, app = build(w, HOMES_DIR, pictures, () if quiet else frames, public_mode=public_mode)
-    print(f"  pictures: {pictures.model}, up to {pictures.per_day} a day")
+    pic_cap = f"up to {pictures.per_day} a day" if pictures.per_day else "unlimited"
+    print(f"  pictures: {pictures.model}, {pic_cap}")
     when = (f"every {frames[0].every} messages" if frames[0].times is None else
             "on waking (the whole day before)" + "".join(f", at {h:02d}:{m:02d}" for h, m in frames[0].times)
             + " (the stretch since the last)")
     if not quiet:
-        print(f"  picture frames in the commons, studio and library: {frames[0].model}, {when},"
-              f" up to {frames[0].per_day} a day each  (settings.json: frame_times)")
+        fr_cap = f", up to {frames[0].per_day} a day each" if frames[0].per_day else ""
+        print(f"  picture frames in the commons, studio and library: {frames[0].model}, {when}{fr_cap}"
+              f"  (settings.json: frame_times)")
     print(f"  trips out: narrated by {w.trips.model}, up to {w.trips.per_day} narrations a day")
     for shelf in w.library.shelves():
         found = len(w.library.pieces(shelf))

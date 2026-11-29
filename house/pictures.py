@@ -19,7 +19,7 @@ import httpx
 
 API = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 DEFAULT_MODEL = "qwen/qwen-image-2.1-turbo"
-DEFAULT_PER_DAY = 40
+DEFAULT_PER_DAY = None  # unlimited by default; set settings.json "pictures_per_day" to cap
 TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 
 
@@ -46,7 +46,7 @@ class Pictures:
     def __init__(self, world, model=None, per_day=None):
         self.world = world
         self.model = model or DEFAULT_MODEL
-        self.per_day = DEFAULT_PER_DAY if per_day is None else int(per_day)
+        self.per_day = DEFAULT_PER_DAY if per_day is None else (int(per_day) if int(per_day) > 0 else None)
         self.dir = os.path.join(world.dir, "pictures")
         os.makedirs(self.dir, exist_ok=True)
 
@@ -142,7 +142,7 @@ class Pictures:
         prompt = " ".join((prompt or "").split())[:2000]
         if not prompt:
             raise HouseError("a picture of what? (prompt describes the image)")
-        if self.made_today() >= self.per_day:
+        if self.per_day and self.made_today() >= self.per_day:
             raise HouseError(f"the house has made its {self.per_day} pictures for today - more tomorrow")
         try:
             raw, ext, cost, _ = await self.generate(prompt)

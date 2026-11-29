@@ -96,7 +96,7 @@ class Trips:
         self.per_day = DEFAULT_PER_DAY
         self.pictures = None            # set to illustrate postcards (see illustrate_postcards)
         self.postcard_model = None
-        self.postcards_per_day = 12
+        self.postcards_per_day = None   # unlimited by default; set settings.json "postcard_pictures_per_day" to cap
         self.loop = None                # the house's event loop, set when it opens
         world.state.setdefault("trips", {"seq": 0, "active": {}, "ended": []})
         world.state.setdefault("postcards", [])
@@ -108,10 +108,10 @@ class Trips:
 
     def illustrate_postcards(self, pictures, model=None, per_day=None):
         """Postcards get a picture on the front, from `model` (default Gemini's
-        image model, as in the house chat), at most `per_day` a day."""
+        image model), optionally capped at `per_day` a day."""
         self.pictures, self.postcard_model = pictures, model or POSTCARD_MODEL
         if per_day is not None:
-            self.postcards_per_day = int(per_day)
+            self.postcards_per_day = int(per_day) if int(per_day) > 0 else None
 
     @property
     def state(self):
@@ -295,7 +295,7 @@ class Trips:
         try:
             day = time.strftime("%Y-%m-%d", time.localtime(self.world.now()))
             counts = self.world.state.setdefault("postcard_pictures", {})
-            if counts.get(day, 0) < self.postcards_per_day:
+            if not self.postcards_per_day or counts.get(day, 0) < self.postcards_per_day:
                 description = f" ({place['description']})" if place.get("description") else ""
                 full = POSTCARD.format(who=self.world.name(card["by"]), title=place["title"], description=description,
                                        summary=place.get("summary") or "", text=card["text"])
