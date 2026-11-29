@@ -21,7 +21,9 @@ house.merkwelt.org {
     @blocked_house1 {
         path /house-1/admin* /house-1/mcp* /house-1/api/residents/*/log /house-1/api/residents/*/journal
     }
-    respond @blocked_house1 "Forbidden" 403
+    handle @blocked_house1 {
+        respond "Forbidden" 403
+    }
 
     # House 1 live observer (uvicorn bound to 127.0.0.1:8771 with --public)
     handle_path /house-1/* {
