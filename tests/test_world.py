@@ -190,8 +190,8 @@ def test_the_clock_knows_the_morning_and_the_evening():
     assert next_chime(datetime(2026, 11, 8, 6, 0, 1), 6, (7, 21)).hour == 7
     assert next_chime(datetime(2026, 11, 8, 23, 30), 6, (7, 21)) == datetime(2026, 11, 9, 0, 0)
     w, _ = house()
-    assert what_the_hour_brings(w, 8, {}) == "the kettle's on in the commons and the house smells of coffee"
-    assert what_the_hour_brings(w, 20, {}) == "the lamps in the hall come on"
+    assert what_the_hour_brings(w, 8, {}) is None
+    assert what_the_hour_brings(w, 20, {}) is None
     assert what_the_hour_brings(w, 12, {}) is None
     assert what_the_hour_brings(w, 7, {"morning_hour": 7, "morning_text": "toast"}) == "toast"
 

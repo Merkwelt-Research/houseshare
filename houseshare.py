@@ -154,7 +154,8 @@ async def serve_house(w, host, port, quiet=False, public_mode=False):
     pictures = Pictures(w, s.get("image_model"), s.get("pictures_per_day"))
     from house.frame import DEFAULT_TIMES
     frames = [Frame(w, pictures, s.get("frame_model"), s.get("frame_every"), s.get("frame_per_day"), room=room,
-                    times=s.get("frame_times", DEFAULT_TIMES), name=s.get("frame_name"))
+                    times=s.get("frame_times", DEFAULT_TIMES), name=s.get("frame_name"),
+                    first_after=s.get("frame_first_after"))
               for room in ("commons", "studio", "library")]
     w.trips.configure(s.get("narrator_model"), s.get("narrations_per_day"))
     w.trips.illustrate_postcards(pictures, s.get("postcard_model"), s.get("postcard_pictures_per_day"))
@@ -178,8 +179,7 @@ async def serve_house(w, host, port, quiet=False, public_mode=False):
     if quiet:
         print("  (quiet: the frames and the clock are stopped for this run)")
     if not quiet:
-        print(f"  the clock in the hall chimes every {every} hours, with the kettle at {s.get('morning_hour', 8)}"
-              f" and the lamps at {s.get('evening_hour', 20)} (settings.json: chime_every_hours, morning_hour, evening_hour)")
+        print(f"  the clock in the hall chimes every {every} hours (settings.json: chime_every_hours)")
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
     print(f"  the house is open: http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}  (MCP at /mcp)")
     try:

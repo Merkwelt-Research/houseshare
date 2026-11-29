@@ -217,39 +217,43 @@ def test_by_the_clock_a_frame_changes_three_times_a_day(monkeypatch):
         w.say("opus", "nine o'clock toast")     # the first stirring: no day before to paint
         await painted()
         assert asked == []
-        for i in range(200):                    # however much is said, nothing changes it in between
-            w.say("opus", f"chatter {i}")
-        frame.tick()
-        await painted()
-        assert asked == []
-        clock.hours(2)                          # 11:00
-        frame.tick()
+        for i in range(11):                     # once the room warms up (12th event), inaugural Day-1 paint fires
+            w.say("opus", f"warmup {i}")
         await painted()
         assert len(asked) == 1 and "nine o'clock toast" in asked[0][1]["prompt"]
         assert "(Thursday, 9am)" in asked[0][1]["prompt"]
+        for i in range(200):                    # after the inaugural paint, nothing changes it until 11:00
+            w.say("opus", f"chatter {i}")
         frame.tick()
         await painted()
-        assert len(asked) == 1, "once at eleven"
+        assert len(asked) == 1
+        clock.hours(2)                          # 11:00
+        frame.tick()
+        await painted()
+        assert len(asked) == 2 and "chatter 0" in asked[1][1]["prompt"]
+        frame.tick()
+        await painted()
+        assert len(asked) == 2, "once at eleven"
         clock.hours(1)
         w.say("opus", "after eleven")
         clock.hours(2)                          # 14:00
         frame.tick()
         await painted()
-        assert len(asked) == 2
-        assert "after eleven" in asked[1][1]["prompt"] and "nine o'clock toast" not in asked[1][1]["prompt"]
+        assert len(asked) == 3
+        assert "after eleven" in asked[2][1]["prompt"] and "nine o'clock toast" not in asked[2][1]["prompt"]
         clock.hours(3)                          # 17:00: after the last of its times it waits for the morning
         w.say("opus", "evening line")
         frame.tick()
         await painted()
-        assert len(asked) == 2
+        assert len(asked) == 3
         clock.hours(15)                         # Friday, 08:00
         frame.tick()
         await painted()
-        assert len(asked) == 2, "nobody's up yet"
+        assert len(asked) == 3, "nobody's up yet"
         w.say("opus", "friday morning")
         await painted()
-        assert len(asked) == 3
-        whole = asked[2][1]["prompt"]
+        assert len(asked) == 4
+        whole = asked[3][1]["prompt"]
         assert all(said in whole for said in ("nine o'clock toast", "after eleven", "evening line"))
         assert "friday morning" not in whole, "the morning's picture is of the day before"
     asyncio.run(go())
@@ -264,7 +268,7 @@ def test_a_long_stretch_is_thinned_evenly_not_cut_short(monkeypatch):
     w.go("opus", "commons")
 
     async def go():
-        frame = Frame(w, Pictures(w), times=["11:00"])
+        frame = Frame(w, Pictures(w), times=["11:00"], first_after=0)
         frame.loop = asyncio.get_running_loop()
         for i in range(300):
             w.say("opus", f"line number {i} of the morning, said at some length")

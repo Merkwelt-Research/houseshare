@@ -34,7 +34,8 @@ from .pictures import PictureError
 
 DEFAULT_MODEL = "openai/gpt-image-2.6-flare"
 DEFAULT_EVERY = 75
-DEFAULT_TIMES = ("11:00", "14:00")  # by the clock: on waking, then at these times
+DEFAULT_TIMES = ("11:00", "14:00")  # by the clock: first paint once a room gets going, then waking + these times
+FIRST_AFTER = {"commons": 12, "studio": 6, "library": 6}  # events in a brand-new room before its first paint
 DAY_STARTS = 4          # o'clock: anything before it still belongs to the night before
 STRETCH_CHARS = 24000   # of talk the painter reads for one picture; more than that is thinned evenly, not cut short
                         # (the image model takes 32,000 characters in all, brief included: 30,000 here overran it)
@@ -117,7 +118,8 @@ def _oclock(at):
 
 
 class Frame:
-    def __init__(self, world, pictures, model=None, every=None, per_day=None, room="commons", times=None, name=None):
+    def __init__(self, world, pictures, model=None, every=None, per_day=None, room="commons", times=None, name=None,
+                 first_after=None):
         self.world, self.pictures, self.room = world, pictures, room
         # by the clock: [(11, 0), (14, 0)]; None: by the count (every `every` things said or done)
         self.times = sorted({_clock_time(t) for t in times}) if times is not None else None
@@ -125,6 +127,7 @@ class Frame:
         self.name = name or painter_name(self.model)  # what the residents know the painter as
         self.every = DEFAULT_EVERY if every is None else max(1, int(every))
         self.per_day = DEFAULT_PER_DAY if per_day is None else (int(per_day) if int(per_day) > 0 else None)
+        self.first_after = FIRST_AFTER.get(room, 10) if first_after is None else max(0, int(first_after))
         self.loop = None       # the house's event loop, set when it starts
         self.drawing = False
         frames = world.state.setdefault("frames", {})
@@ -176,18 +179,30 @@ class Frame:
 
     def _stirring(self, event):
         """The first thing anyone does in a day brings the morning's picture:
-        the whole of the day before, as this room had it."""
+        the whole of the day before, as this room had it. On a brand-new house's
+        first day (before the frame has ever painted), paint its inaugural picture
+        once the room gets going, then drop onto the clock schedule."""
         if event.get("who") in (None, "house") or not self.loop or self.drawing:
             return
         today = self._today()
-        if "wake" in today["done"]:
-            return
         now = self.world.now()
-        self._woke(today, now)
-        before = [float(e["ts"]) for e in self.world.events if self._talk(e) and _day_of(e["ts"]) < _day_of(now)]
-        if before:  # the last day there was anything to paint
-            day = _day_of(before[-1])
-            self._begin(stretch=(_at(day, (DAY_STARTS, 0)), _at(day + timedelta(days=1), (DAY_STARTS, 0))))
+        if "wake" not in today["done"]:
+            self._woke(today, now)
+            before = [float(e["ts"]) for e in self.world.events if self._talk(e) and _day_of(e["ts"]) < _day_of(now)]
+            if before:  # the last day there was anything to paint
+                day = _day_of(before[-1])
+                self._begin(stretch=(_at(day, (DAY_STARTS, 0)), _at(day + timedelta(days=1), (DAY_STARTS, 0))))
+                return
+        # Day 1 inaugural paint: once the room has real activity, paint once then follow the clock
+        if self.first_after and self.state.get("current") is None and self._talk(event):
+            self.state["since"] = self.state.get("since", 0) + 1
+            if self.state["since"] >= self.first_after:
+                start = min(self._since(), float(event["ts"]))
+                end = max(now, float(event["ts"])) + 0.001
+                with self.world.lock:
+                    today["upto"] = end
+                    self.world.save()
+                self._begin(stretch=(start, end))
 
     def _since(self):
         """Where the next stretch starts: where the last one ended, or the morning's first stirring."""
