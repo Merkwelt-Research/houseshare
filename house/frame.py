@@ -200,7 +200,7 @@ class Frame:
                 start = min(self._since(), float(event["ts"]))
                 end = max(now, float(event["ts"])) + 0.001
                 with self.world.lock:
-                    today["upto"] = end
+                    today["upto"] = now
                     self.world.save()
                 self._begin(stretch=(start, end))
 
