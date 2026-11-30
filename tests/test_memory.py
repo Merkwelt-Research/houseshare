@@ -238,7 +238,7 @@ def test_dreaming_twice_in_a_day_leaves_one_diary():
             for i in range(20):
                 f.write(json.dumps({"ts": NOON.replace(hour=15).timestamp() + i * 60, "kind": "perceived", "env": "house",
                                     "text": f"[the studio] Grok 4.7: afternoon line {i}"}) + "\n")
-        m.clock = lambda: NOON.replace(hour=21).timestamp()  # the evening: the day's over
+        m.clock = lambda: NOON.replace(hour=23).timestamp()  # after dream_hour: the day's over
         run(m.form())
     finally:
         llm.chat = real

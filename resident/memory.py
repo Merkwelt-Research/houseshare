@@ -15,9 +15,8 @@ Four layers, after the shape in Anthropic's "components of agent memory":
                    a name or a phrase, and get the lines back with their times.
 
 Dreaming is the background pass that ties them together. It runs while a
-resident sleeps, on the first sleep after the day's end (DREAM_HOUR, 8pm by
-default: a day runs from one 8pm to the next, so the house needn't be up at
-midnight): it reads the day's log as a whole, writes the diary entry for it,
+resident sleeps, on the first sleep after the day's end (DREAM_HOUR, 10pm by
+default: aligned with the 10pm-6am overnight sleep window): it reads the day's log as a whole, writes the diary entry for it,
 and revises the notes - correcting
 what turned out to be wrong, dropping what no longer matters, keeping what
 tomorrow will need. You can't know what will matter when it happens; you
@@ -46,7 +45,7 @@ from datetime import datetime, timedelta
 
 from . import llm
 
-DREAM_HOUR = 20     # the day ends here; the first sleep after it dreams the day (settings.json: dream_hour)
+DREAM_HOUR = 22     # the day ends here; the first sleep after it dreams the day (settings.json: dream_hour)
 KEEP_LIVE = 14000   # characters of recent life always kept verbatim
 LIVE_MAX = 40000    # a day's live life beyond this: remember the oldest part early
 MERGE = 7           # days that settle into a week; weeks into longer ago
