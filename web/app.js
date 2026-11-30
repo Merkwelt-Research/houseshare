@@ -106,7 +106,13 @@ const chips = (ids) => el("span", { class: "chips" }, ...ids.map((id) =>
 const lastTs = () => (state.events.length ? state.events[state.events.length - 1].ts : 0);
 const lookingBack = () => !!lastTs() && Date.now() / 1000 - lastTs() > 1800;
 const nowRef = () => (lookingBack() ? lastTs() : Date.now() / 1000);
-const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).toLowerCase().replace(/\s/g, "");
+const tzOpt = () => (state.overview?.tz ? { timeZone: state.overview.tz } : {});
+const houseHM = (ts) => {
+  const parts = new Intl.DateTimeFormat("en-US", { ...tzOpt(), hour: "numeric", minute: "numeric", hour12: false }).formatToParts(new Date(ts * 1000));
+  const get = (t) => Number(parts.find((p) => p.type === t)?.value || 0);
+  return [get("hour") % 24, get("minute")];
+};
+const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { ...tzOpt(), hour: "numeric", minute: "2-digit" }).toLowerCase().replace(/\s/g, "");
 const ago = (ts) => {
   const s = (ts - Date.now() / 1000);
   const m = Math.round(Math.abs(s) / 60);
@@ -114,7 +120,7 @@ const ago = (ts) => {
   return s > 0 ? `in ${span}` : `${span} ago`;
 };
 function light() {
-  const d = new Date(nowRef() * 1000); const h = d.getHours() + d.getMinutes() / 60;
+  const [hr, mn] = houseHM(nowRef()); const h = hr + mn / 60;
   return h >= 20.5 || h < 5.5 ? "night" : h >= 17 ? "evening" : "day";
 }
 
@@ -443,12 +449,13 @@ function renderTop() {
   const L = light();
   if (document.body.dataset.light !== L) { document.body.dataset.light = L; $("#sky").innerHTML = skyIcon(L); }
   if (!$("#sky").firstChild) $("#sky").innerHTML = skyIcon(L);
-  const d = new Date(nowRef() * 1000); const h = d.getHours();
+  const ref = nowRef(); const d = new Date(ref * 1000); const [h] = houseHM(ref);
   const part = h < 5 ? "the small hours" : h < 12 ? "morning" : h < 17 ? "afternoon" : h < 21 ? "evening" : "night";
-  const day = d.toLocaleDateString([], { weekday: "long" });
+  const day = d.toLocaleDateString([], { ...tzOpt(), weekday: "long" });
   $("#when").textContent = h < 5 ? "The small hours" : `${day} ${part}`;
-  const clock = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).toLowerCase().replace(" ", "");
-  $("#clock").textContent = lookingBack() ? `${clock}, ${d.toLocaleDateString([], { day: "numeric", month: "short" })} · the last thing that happened` : `${clock} in the house`;
+  const clock = d.toLocaleTimeString([], { ...tzOpt(), hour: "numeric", minute: "2-digit" }).toLowerCase().replace(" ", "");
+  const abbr = o.tz && o.tz_abbr ? ` ${o.tz_abbr}` : "";
+  $("#clock").textContent = lookingBack() ? `${clock}${abbr}, ${d.toLocaleDateString([], { ...tzOpt(), day: "numeric", month: "short" })} · the last thing that happened` : `${clock}${abbr} in the house`;
   const live = $("#live");
   live.classList.toggle("stale", !state.ok); live.classList.toggle("back", state.ok && lookingBack());
   $("#live-text").textContent = !state.ok ? "can't reach the house" : lookingBack() ? "looking back" : "live";
@@ -582,7 +589,7 @@ function panelOut() {
 }
 
 function pieceNode(p) {
-  const when = new Date(p.made * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const when = new Date(p.made * 1000).toLocaleString([], { ...tzOpt(), weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return el("figure", { class: "piece" },
     el("figcaption", {}, el("b", {}, p.title), " ", el("span", { class: "sub" }, [p.size, shortName(p.by_name), when].filter(Boolean).join(" · ")),
       p.note ? el("div", { class: "note-text" }, p.note) : null),
@@ -779,7 +786,7 @@ async function renderDrawer() {
     try {
       const j = await api(`api/residents/${encodeURIComponent(id)}/journal`);
       if (state.drawerTab === "memories") {
-        const span = (m) => `${new Date(m.start * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} – ${new Date(m.end * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
+        const span = (m) => `${new Date(m.start * 1000).toLocaleString([], { ...tzOpt(), weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} – ${new Date(m.end * 1000).toLocaleString([], { ...tzOpt(), weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
         const kinds = { 1: "memory", 2: "older memory", 3: "distant memory" };
         const mems = (j.memories || []).slice().reverse();
         body.append(...(mems.length ? mems.map((m) => el("div", { class: `journal-entry ${m.merged_into ? "settled" : ""}` },
@@ -788,7 +795,7 @@ async function renderDrawer() {
           : [el("div", { class: "entry woke" }, "no memories yet: older stretches of life are remembered once there's enough of it")]));
       } else if (state.drawerTab === "journal") {
         body.append(...(j.entries.length ? j.entries.slice().reverse().map((x) => el("div", { class: "journal-entry" },
-          el("div", { class: "when" }, new Date(x.ts * 1000).toLocaleString()), el("pre", { class: "text" }, x.text)))
+          el("div", { class: "when" }, new Date(x.ts * 1000).toLocaleString([], tzOpt())), el("pre", { class: "text" }, x.text)))
           : [el("div", { class: "entry woke" }, "no entries yet")]));
       } else {
         body.append(el("pre", { class: "text" }, (state.drawerTab === "notes" ? j.notes : j.charter) || "(empty)"));

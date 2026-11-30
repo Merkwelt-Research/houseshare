@@ -654,6 +654,8 @@ class World:
     def overview(self):
         return {
             "name": self.state["name"], "now": self.now(), "clock": self.clock_label(),
+            "tz": os.environ.get("TZ") or None,
+            "tz_abbr": datetime.fromtimestamp(self.now()).astimezone().tzname(),
             "places": self.places(),
             "where": {aid: p for aid, p in self.state["where"].items()
                       if not self.agent(aid).get("revoked")},
