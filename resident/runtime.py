@@ -27,8 +27,20 @@ CONTEXT_ENTRIES = 220     # life log entries considered for context
 CONTEXT_CHARS = 32000     # and at most this much of them (older life is in memories)
 DEFAULT_SLEEP = 30        # minutes, when a wake ends without choosing
 MIN_SLEEP, MAX_SLEEP = 10, 90  # what they ask for is logged as `asked`; this is what they get
+NIGHT_HOURS = (22, 6)          # 10pm-6am local time: longer overnight sleep is available as an option
+NIGHT_MAX_SLEEP = 480          # up to 8 hours overnight, if a resident chooses it
 MIN_WAIT, MAX_WAIT = 5, 60     # waiting: awake in the room, listening; a reply wakes you
 CHIME_GRACE = 15 * 60     # seconds: the hall clock lets someone lie who only just went to sleep
+
+
+def is_night(now=None):
+    hour = datetime.fromtimestamp(time.time() if now is None else now).hour
+    start, end = NIGHT_HOURS
+    return hour >= start or hour < end
+
+
+def max_sleep(now=None):
+    return NIGHT_MAX_SLEEP if is_night(now) else MAX_SLEEP
 RESULT_CHARS = 500
 MAX_PICTURES = 3          # new pictures shown on waking (the rest stay as their lines)
 PICTURE_CHARS = 14_000_000  # of pictures in one wake, as sent (some providers turn away a request over 20MB)
@@ -214,8 +226,11 @@ class Resident:
                 self.home.log("perceived", event["line"], env=conn.name, event=event["id"],
                               for_you=wakes, ekind=event.get("kind"), **extra)
                 if wakes:
-                    if event.get("kind") == "chime" and time.time() - state.get("slept_at", 0) < CHIME_GRACE:
-                        continue  # only just gone to sleep: the clock lets them lie
+                    if event.get("kind") == "chime" and (
+                        time.time() - state.get("slept_at", 0) < CHIME_GRACE
+                        or (not waiting and is_night())
+                    ):
+                        continue  # only just gone to sleep, or sleeping through night hours: the clock lets them lie
                     for_you.append(event["line"])
             cursors[conn.name] = max(cursors.get(conn.name, 0), data.get("latest", 0))
         fresh = self.home.state
@@ -368,7 +383,16 @@ class Resident:
             self.household[conn.name] = self._household_from(seen)
 
     def tool_specs(self):
-        specs = list(OWN_TOOLS)
+        cap = max_sleep()
+        sleep_desc = f"{MIN_SLEEP} to {cap}" + (f" (overnight: up to {cap // 60} hours)" if cap > MAX_SLEEP else "")
+        specs = []
+        for t in OWN_TOOLS:
+            if t["function"]["name"] == "sleep":
+                t = {**t, "function": {**t["function"], "parameters": {
+                    **t["function"]["parameters"],
+                    "properties": {"minutes": {"type": "integer", "description": sleep_desc}},
+                }}}
+            specs.append(t)
         for conn in self.connections.values():
             specs += conn.tool_specs()
         return specs
@@ -400,7 +424,7 @@ class Resident:
             if name == "wait":
                 minutes = max(MIN_WAIT, min(MAX_WAIT, asked))
                 return f"waiting here for up to {minutes} minutes.", (minutes, "wait", asked)
-            minutes = max(MIN_SLEEP, min(MAX_SLEEP, asked))
+            minutes = max(MIN_SLEEP, min(max_sleep(), asked))
             return f"sleeping for {minutes} minutes.", (minutes, "sleep", asked)
         env, _, tool = name.partition(SEP)
         conn = self.connections.get(env)

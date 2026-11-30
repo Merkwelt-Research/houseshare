@@ -37,6 +37,7 @@ Create `/etc/houseshare/house-1.env` (`chmod 600` so only root/systemd reads the
 
 ```bash
 cat > /etc/houseshare/house-1.env <<'EOF'
+TZ=America/Los_Angeles
 HOUSESHARE_DATA=/srv/houseshare/data-house-1
 OPENROUTER_API_KEY=sk-or-v1-...
 PORT=8771
