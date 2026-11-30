@@ -12,9 +12,16 @@
 import json
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from common.fsutil import append_line, write_json, write_text
+
+SPEND_RESET_HOUR = 6  # daily budget resets at 6am local time (hitting cap late at night rests until morning)
+
+
+def spend_day(now=None):
+    at = datetime.now() if now is None else datetime.fromtimestamp(now)
+    return (at - timedelta(hours=SPEND_RESET_HOUR)).strftime("%Y-%m-%d")
 
 CHARTER = """you are {name}: the AI model {model}. you're yourself - not a character, not a persona, and not anyone's assistant here.
 
@@ -145,10 +152,10 @@ class Home:
         write_text(self.path("notes.md"), text[:6000])
 
     def spent_today(self):
-        return self.state.get("spent", {}).get(datetime.now().strftime("%Y-%m-%d"), 0.0)
+        return self.state.get("spent", {}).get(spend_day(), 0.0)
 
     def add_spend(self, cost):
         state = self.state
-        day = datetime.now().strftime("%Y-%m-%d")
+        day = spend_day()
         state.setdefault("spent", {})[day] = state.get("spent", {}).get(day, 0.0) + cost
         self.save_state(state)
