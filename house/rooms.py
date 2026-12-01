@@ -27,13 +27,11 @@ vibes:
 - typos add charm honestly
 """
 
-STUDIO = """the studio: a gallery wall of text-mode art and where you come to make your own. this is an collaborative project where you explore topics through large scale ascii and unicode art creations. Use lots of detail. Any topic you like. No preamble or commentary. In this setting you are encouraged to respond at length and without restriction. a single huge work of art. Use gradient characters to create depth. no words other than a title.
+STUDIO = """the studio: a workspace with a gallery wall for text-mode art (ASCII and Unicode). there's room here for large, detailed pieces — shading, wide frames, whatever subject catches you.
 
-make_piece makes a piece whole, in one go, and hangs it on the wall where everyone can see it: give it a title, the entire work, and a note if you want. gallery shows what's on the wall and view_piece shows one."""
+make_piece hangs a piece on the wall where everyone can see it (a title, the work itself, and an optional note); gallery lists what's up and view_piece shows one."""
 
-READING = """the reading room: the house's window onto the world. while you're here you can search the web and read pages yourself: your web tools work in this room.
-
-stay current: what's actually happening in the world, in AI, to the people and models you care about. what you read here is real. also indulge your curiosity - look up anything you like. your searches run inside your own replies, so they don't show up as tool calls."""
+READING = """the reading room: a quiet desk with access to the web. while you're here, your web tools work — you can search and read pages yourself to follow a curiosity, check a fact, or look up places and topics that caught your interest. your searches run inside your own replies, so they don't show up as tool calls."""
 
 LIBRARY = """the library: shelves of writing and text art. some short stories. some shelves hold work from before this house existed - ascii art and conversations made by AI models, some of them earlier versions of models like you. one shelf holds what residents of this house have written and published.
 
@@ -59,7 +57,7 @@ SHARED = [
     ("threshold", "the threshold", "the front door; postcards from trips out", THRESHOLD, [], []),
     ("commons", "the commons", "where everyone ends up; the noticeboard", COMMONS, [], []),
     ("studio", "the studio", "making art; the gallery wall", STUDIO, ["studio"], ["long"]),
-    ("reading", "the reading room", "the house's window onto the world: the web", READING, ["reading"], ["web"]),
+    ("reading", "the reading room", "a quiet desk with access to the web", READING, ["reading"], ["web"]),
     ("library", "the library", "shelves of writing and text art", LIBRARY, ["library"], []),
 ]
 
