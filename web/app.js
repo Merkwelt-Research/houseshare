@@ -123,7 +123,8 @@ const chips = (ids) => el("span", { class: "chips" }, ...ids.map((id) =>
 // ─── time: the house's own, or the last thing that happened ──────────
 
 const lastTs = () => (state.events.length ? state.events[state.events.length - 1].ts : 0);
-const lookingBack = () => !!lastTs() && Date.now() / 1000 - lastTs() > 1800;
+const anyoneScheduled = () => Object.values(state.residents).some((r) => r.awake || (r.next_wake && r.next_wake > Date.now() / 1000 - 300));
+const lookingBack = () => !anyoneScheduled() && !!lastTs() && Date.now() / 1000 - lastTs() > 1800;
 const nowRef = () => (lookingBack() ? lastTs() : Date.now() / 1000);
 const tzOpt = () => (state.overview?.tz ? { timeZone: state.overview.tz } : {});
 const houseHM = (ts) => {
