@@ -174,7 +174,10 @@ class Resident:
         self.memory = Memory(home, render, memory_fallback)
         self.rooms = {}  # environment -> the room they're in there: {name, prompt, affords}
         self.household = {}  # environment -> where everyone else is (lines), from the last look
-        self.shown = set()  # pictures they've been shown (by url), so each is shown once
+        self.shown = set()  # pictures committed after sleep, so passive wake notifications aren't re-pushed hours later
+        self.shown_this_conv = set()  # pictures seen in the current awake/waiting stretch (committed on real sleep)
+        self.shown_this_wake = set()  # pictures already attached in this wake's messages (prevents same-wake duplicates)
+        self.conv_since = None  # timestamp floor for _new_pictures across consecutive rapid 'wait' wakes
         self.no_pictures = False  # their model can't take pictures (it said so, or kept failing with them)
         self.picture_strikes = 0  # wakes in a row that failed with pictures in hand
         self.pictures_off = False  # this wake only: a call failed with pictures in it
@@ -306,30 +309,59 @@ class Resident:
                     room.append((caption, url, data))
             for caption, url, data in reversed(room):
                 parts += [{"type": "text", "text": f"{label}: {caption}"}, {"type": "image_url", "image_url": {"url": data}}]
-                self.shown.add(url)
+                self.shown_this_wake.add(url)
+                self.shown_this_conv.add(url)
         if len(parts) == 1:
             return {"role": "user", "content": parts[0]["text"]}
         return {"role": "user", "content": parts}
 
     def _pictures_in(self, name, result):
-        """A picture in what they see on arriving or looking round (a frame on
-        the wall), if it's one they haven't seen."""
+        """Pictures in what they just looked at or caught up on: a room's frame
+        (look/go/arrive), postcards at the threshold (look), or mid-wake events
+        (check). Deduped per wake so calling look() on a later wake always lets
+        a vision model actually re-see the painting or postcards."""
         env, _, tool = name.partition(SEP)
         conn = self.connections.get(env)
-        if tool not in ("look", "go", "arrive") or not conn:
+        if tool not in ("look", "go", "arrive", "check") or not conn:
             return []
         try:
             data = json.loads(result)
         except (TypeError, ValueError):
             return []
-        path = data.get("picture") if isinstance(data, dict) else None
-        url = urljoin(conn.url, path) if isinstance(path, str) else None
-        return [(data.get("on_the_wall") or "a picture", url)] if url and url not in self.shown else []
+        if not isinstance(data, dict):
+            return []
+        found = []
+        seen = set(self.shown_this_wake)
+
+        def add(caption, path):
+            if not isinstance(path, str) or not path:
+                return
+            url = urljoin(conn.url, path)
+            if url not in seen:
+                seen.add(url)
+                found.append((caption, url))
+
+        if tool in ("look", "go", "arrive"):
+            add(data.get("on_the_wall") or "a picture", data.get("picture"))
+        if tool == "look" and isinstance(data.get("postcards"), list):
+            for c in data["postcards"][-MAX_PICTURES:]:
+                if isinstance(c, dict):
+                    cap = f"postcard from {c.get('by', '?')} at {c.get('from', '?')}"
+                    add(cap, c.get("picture"))
+        if tool == "check" and isinstance(data.get("events"), list):
+            for e in data["events"]:
+                if isinstance(e, dict) and e.get("picture"):
+                    add(e.get("line") or "a picture", e.get("picture"))
+        return found[-MAX_PICTURES:]
 
     def _new_pictures(self):
-        last = self.home.state.get("last_wake", 0)
-        new = [(e["text"], e["picture"]) for e in self.home.log_tail(400)
-               if e["kind"] == "perceived" and e.get("picture") and e["ts"] > last and e["picture"] not in self.shown]
+        since = self.conv_since if self.conv_since is not None else self.home.state.get("last_wake", 0)
+        new, seen = [], set()
+        for e in self.home.log_tail(400):
+            url = e.get("picture")
+            if e["kind"] == "perceived" and url and e["ts"] > since and url not in self.shown and url not in seen:
+                seen.add(url)
+                new.append((e["text"], url))
         return new[-MAX_PICTURES:]
 
     def _system(self):
@@ -482,6 +514,9 @@ class Resident:
         profile = self.home.profile
         try:
             self.pictures_off, self.picture_chars = False, 0
+            self.shown_this_wake = set()
+            if self.conv_since is None:
+                self.conv_since = self.home.state.get("last_wake", 0)
             await self.look_around()
             messages = [{"role": "system", "content": self._system()},
                         await self._with_pictures(self._context(reason), self._new_pictures(),
@@ -550,6 +585,10 @@ class Resident:
             if not sleep or self.over_budget():  # the wake ran out (steps or budget) rather than ended by choice
                 await self._home_to_sleep()
             self.home.log("slept", "", minutes=minutes, asked=asked, how=how)
+            if how != "wait":
+                self.shown.update(self.shown_this_conv)
+                self.shown_this_conv.clear()
+                self.conv_since = None
             state = self.home.state
             state.update(last_wake=started, slept_at=time.time(), next_wake=time.time() + minutes * 60,
                          resting=how, spoke_with=[])  # who they talk with this wake is gathered on the next perceive
