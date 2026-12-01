@@ -315,7 +315,7 @@ def view(args):
         import uvicorn
         from house.server import build
         quiet_logs()
-        _, app = build(w, homes_dir)
+        _, app = build(w, homes_dir, public_mode=getattr(args, "public", False))
         last = datetime.fromtimestamp(w.events[-1]["ts"]).strftime("%A %d %B, %H:%M") if w.events else "nothing yet"
         print(f"  looking at {house_dir}")
         print(f"  {len(w.events)} events, the last on {last}" + ("  (--at: later ones are hidden)" if at else ""))
@@ -598,6 +598,7 @@ def main():
     p.add_argument("--at", help='show the house as it was at this moment: "2026-11-13 16:40"')
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=PORT + 1)
+    p.add_argument("--public", action="store_true", help="public observer mode (hides admin UI controls)")
     p.set_defaults(fn=view)
     p = sub.add_parser("debrief", help="talk with one resident, as yourself, in a copy of the house (nobody else wakes)")
     p.add_argument("resident", help="their name or id (e.g. grok)")

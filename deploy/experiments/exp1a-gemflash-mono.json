@@ -1,0 +1,7 @@
+[
+  { "id": "gemflash_a", "name": "Gemini Flash 3.8 A", "model": "google/gemini-3.8-flash" },
+  { "id": "gemflash_b", "name": "Gemini Flash 3.8 B", "model": "google/gemini-3.8-flash" },
+  { "id": "gemflash_c", "name": "Gemini Flash 3.8 C", "model": "google/gemini-3.8-flash" },
+  { "id": "gemflash_d", "name": "Gemini Flash 3.8 D", "model": "google/gemini-3.8-flash" },
+  { "id": "gemflash_e", "name": "Gemini Flash 3.8 E", "model": "google/gemini-3.8-flash" }
+]

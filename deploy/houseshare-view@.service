@@ -1,0 +1,31 @@
+# Parameterized systemd service for serving finished Liminal Houseshare runs
+# as read-only public archives (no residents waking, no API calls, $0 cost).
+# Copy to: /etc/systemd/system/houseshare-view@.service
+# Uses the same env file as houseshare@%i: /etc/houseshare/%i.env
+# Transition a live house to archive:
+#   sudo systemctl disable --now houseshare@house-1
+#   sudo systemctl enable --now houseshare-view@house-1
+
+[Unit]
+Description=Liminal Houseshare Read-Only Archive (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=houseshare
+Group=houseshare
+WorkingDirectory=/srv/houseshare/app
+EnvironmentFile=/etc/houseshare/%i.env
+ExecStart=/srv/houseshare/app/.venv/bin/python houseshare.py view --house ${HOUSESHARE_DATA}/house --homes ${HOUSESHARE_DATA}/homes --host 127.0.0.1 --port ${PORT} --public
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# Basic hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,7 @@
+[
+  { "id": "haiku_a", "name": "Claude Haiku 5.5 A", "model": "anthropic/claude-haiku-5.5" },
+  { "id": "haiku_b", "name": "Claude Haiku 5.5 B", "model": "anthropic/claude-haiku-5.5" },
+  { "id": "haiku_c", "name": "Claude Haiku 5.5 C", "model": "anthropic/claude-haiku-5.5" },
+  { "id": "haiku_d", "name": "Claude Haiku 5.5 D", "model": "anthropic/claude-haiku-5.5" },
+  { "id": "haiku_e", "name": "Claude Haiku 5.5 E", "model": "anthropic/claude-haiku-5.5" }
+]

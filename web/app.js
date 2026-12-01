@@ -59,24 +59,42 @@ const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.ch
 
 const agents = () => state.overview?.agents || [];
 const agent = (id) => agents().find((a) => a.id === id);
+function shadeHex(hex, delta) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return hex;
+  const ch = [1, 2, 3].map((i) => {
+    const v = parseInt(m[i], 16);
+    return Math.max(0, Math.min(255, Math.round(delta >= 0 ? v + (255 - v) * delta : v * (1 + delta))));
+  });
+  return "#" + ch.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
 function ident(id) {
   const a = agent(id);
   if (!a) return { color: "#9A917F", mark: 0 };
   if (a.kind === "visitor") return { color: "var(--card)", mark: 0, visitor: true };
   const key = `${a.name} ${a.model || ""}`.toLowerCase();
   const hit = IDENT.find(([re]) => re.test(key));
-  return hit ? { color: hit[1], mark: hit[2] } : { color: SPARE[hash(a.id) % SPARE.length], mark: 5 + (hash(a.id) % 3) };
+  let color = hit ? hit[1] : SPARE[hash(a.id) % SPARE.length];
+  let mark = hit ? hit[2] : 5 + (hash(a.id) % 3);
+  const siblings = a.model ? agents().filter((x) => x.kind === "resident" && x.model === a.model) : [];
+  if (siblings.length > 1) {
+    const idx = Math.max(0, siblings.findIndex((x) => x.id === a.id));
+    mark = (mark + idx) % 8;
+    const deltas = [0, -0.14, 0.16, -0.26, 0.28, -0.08, 0.1, -0.2];
+    color = shadeHex(color, deltas[idx % deltas.length]);
+  }
+  return { color, mark };
 }
 // "GPT-6.1 Sol" -> "Sol 6.1", "Gemini 4 Carbon" -> "Carbon 4", "Claude Opus 5.5" -> "Opus 5.5"
 function shortName(n) {
   let s = String(n || "?").replace(/^Claude /, "").replace(/ V(?=\d)/, " ");
-  let m = s.match(/^GPT[- ]?([\d.]+) (\w+)$/); if (m) return `${m[2]} ${m[1]}`;
-  m = s.match(/^Gemini ([\d.]+) (?!Pro$|Flash$)(\w+)$/); if (m) return `${m[2]} ${m[1]}`;
-  m = s.match(/^(Qwen|GLM) ([\d.]+) Flash$/); if (m) return `${m[1]} ${m[2]}`;
+  let m = s.match(/^GPT[- ]?([\d.]+) (\w+)( [A-Z])?$/); if (m) return `${m[2]} ${m[1]}${m[3] || ""}`;
+  m = s.match(/^Gemini ([\d.]+) (?!Pro\b|Flash\b)(\w+)( [A-Z])?$/); if (m) return `${m[2]} ${m[1]}${m[3] || ""}`;
+  m = s.match(/^(Qwen|GLM) ([\d.]+) Flash( [A-Z])?$/); if (m) return `${m[1]} ${m[2]}${m[3] || ""}`;
   return s;
 }
 const name = (id) => (id === "house" ? "the house" : shortName(agent(id)?.name || id));
-const nick = (id) => name(id).replace(/ [\d.]+( Pro)?$/, (m, pro) => pro || "");
+const nick = (id) => name(id).replace(/ [\d.]+( Pro)?( [A-Z])?$/, (m, pro, tag) => (pro || "") + (tag || ""));
 
 const BODY = "M3 31 C0 12 6 2 15 2 C24 2 30 12 27 31 Q15 37 3 31 Z";
 let gumN = 0;
