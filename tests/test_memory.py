@@ -249,3 +249,49 @@ def test_dreaming_twice_in_a_day_leaves_one_diary():
     assert "earlier in the day, which you already remembered as" in writer.prompts[1][1]
     assert m.load()[0]["merged_into"] == current[0]["id"]
     assert m.recollection().count("[Tue 10 Nov]") == 1
+
+
+def test_empty_reply_retries_own_model_without_blacklisting():
+    home = home_with_life()
+    calls = []
+
+    async def flaky(model, messages, tools=None, **kw):
+        calls.append((model, kw.get("max_tokens"), kw.get("reasoning")))
+        if len(calls) == 1:
+            return {"role": "assistant", "content": ""}, 0.001  # reasoning ate budget
+        return {"role": "assistant", "content": "### diary\nI wrote this myself.\n\n### notes\nstill me."}, 0.002
+
+    real, llm.chat = llm.chat, flaky
+    try:
+        m = memory_mod.Memory(home, render, fallback_model="x/sonnet", clock=lambda: NOON.timestamp(), retry_delay=0)
+        run(m.form())
+    finally:
+        llm.chat = real
+    mems = m.load()
+    assert len(mems) == 1 and "written_by" not in mems[0], "own model should succeed on retry without fallback"
+    assert not m.refused, "empty reply must not permanently blacklist own model"
+    assert len(calls) == 2 and all(c[0] == "x/fable" for c in calls)
+    assert calls[0][1] >= 4096 and calls[1][1] > calls[0][1]
+
+
+def test_transient_error_retries_own_model_and_does_not_blacklist():
+    home = home_with_life()
+    calls = []
+
+    async def transient(model, messages, tools=None, **kw):
+        calls.append(model)
+        if len(calls) == 1:
+            raise llm.LLMError("503: upstream timeout")
+        return {"role": "assistant", "content": "### diary\nRecovered on retry.\n\n### notes\nall fine."}, 0.002
+
+    real, llm.chat = llm.chat, transient
+    try:
+        m = memory_mod.Memory(home, render, fallback_model="x/sonnet", clock=lambda: NOON.timestamp(), retry_delay=0)
+        run(m.form())
+    finally:
+        llm.chat = real
+    mems = m.load()
+    assert len(mems) == 1 and "written_by" not in mems[0]
+    assert not m.refused
+    assert calls == ["x/fable", "x/fable"]
+

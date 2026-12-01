@@ -38,6 +38,7 @@ and the memory says so.
                    level 2: a week   level 3: longer ago
 """
 
+import asyncio
 import re
 import time
 import uuid
@@ -72,7 +73,7 @@ your notes to self, as they stood at the end of the day (you keep these for your
 two things, in this order.
 
 ### diary
-the day, as you remember it, in the first person: where you were, who was there, what happened, what mattered to you, what you felt or wanted, anything unresolved. you only know what had happened by the end of this day. {diary_words} words at most - more if a lot happened, less if little did.
+the whole day, from morning to night, as you remember it in the first person (if an <earlier_today> section is above, weave it together with <day> into one complete account): where you were, who was there, what happened, what mattered to you, what you felt or wanted, anything unresolved. you only know what had happened by the end of this day. {diary_words} words at most - more if a lot happened, less if little did.
 
 ### notes
 your notes to self, revised for tomorrow: the people you live with and how things stand with each of them, anything you said you'd do, what you were wrong about and have corrected, what you want to keep in mind. drop what no longer matters. plain text, {notes_words} words at most. write the whole notes, not a diff.
@@ -97,12 +98,13 @@ ON_BEHALF = "(you're writing this on behalf of {name}, the AI model {model}, in 
 
 
 class Memory:
-    def __init__(self, home, render, fallback_model=None, clock=time.time):
+    def __init__(self, home, render, fallback_model=None, clock=time.time, retry_delay=2.0):
         self.home = home
         self.render = render  # life log entry -> line (the runtime's renderer)
         self.fallback = fallback_model
         self.clock = clock
-        self.refused = False  # this model's provider refuses memory requests
+        self.retry_delay = retry_delay
+        self.refused = False  # this model's provider explicitly refuses memory requests
 
     # ─── storage ────────────────────────────────────────────────────────
 
@@ -241,8 +243,9 @@ class Memory:
                      or (m.get("kind") == "day" and m.get("day") == day.isoformat())]
         earlier = ""
         if stretches:
-            earlier = ("\n\nearlier in the day, which you already remembered as:\n\n"
-                       + "\n\n".join(m["text"] for m in stretches))
+            earlier = ("\n\nearlier in the day, which you already remembered as:\n\n<earlier_today>\n"
+                       + "\n\n".join(m["text"] for m in stretches)
+                       + "\n</earlier_today>")
         lo, hi = DIARY_WORDS
         words = int(min(hi, max(lo, lo + (hi - lo) * len(life) / LIVE_MAX)))
         notes = self.home.notes.strip() or "(empty)"
@@ -314,28 +317,68 @@ class Memory:
             self.home.log("memory", f"let {len(group)} memories settle into one", level=level + 1)
         return spent
 
+    @staticmethod
+    def _is_refusal(error):
+        msg = str(error).lower()
+        return any(k in msg for k in ("refus", "content_filter", "anti-distill", "safety", "blocked by"))
+
     async def _write(self, prompt, words):
-        """Ask the resident's own model (or the fallback) to write. Returns
-        (text, written_by, cost) or None."""
+        """Ask the resident's own model (or the fallback on explicit provider
+        refusal / exhausted retries) to write. Returns (text, written_by, cost)
+        or None.
+
+        Thinking/reasoning models count reasoning tokens inside `max_tokens`,
+        so we give a generous ceiling (min 4096) and retry empty or transient
+        failures on the resident's own model before ever using the fallback.
+        Only an explicit provider refusal sets `self.refused = True`."""
         profile = self.home.profile
         model = profile["model"]
-        attempts = [] if self.refused else [(model, prompt)]
+        base_tokens = max(4096, words * 6)
+        hi_tokens = max(8192, words * 10)
+        reason = "provider refused"
+
+        if not self.refused:
+            # Ladder for the resident's own model: generous budget -> larger budget
+            # without reasoning param -> larger budget with low reasoning.
+            plans = [
+                (base_tokens, "low"),
+                (hi_tokens, "off"),
+                (hi_tokens, "low"),
+            ]
+            for attempt, (tok, reas) in enumerate(plans):
+                try:
+                    msg, cost = await llm.chat(model, [{"role": "user", "content": prompt}],
+                                               max_tokens=tok, reasoning=reas)
+                except llm.LLMError as e:
+                    self.home.log("error", f"couldn't form a memory ({model}): {e}")
+                    if self._is_refusal(e):
+                        self.refused = True
+                        reason = f"refused: {e}"
+                        break
+                    reason = str(e)
+                    if attempt + 1 < len(plans) and self.retry_delay > 0:
+                        await asyncio.sleep(self.retry_delay * (attempt + 1))
+                    continue
+                out = (msg.get("content") or "").strip()
+                if out:
+                    return out, model, cost
+                reason = f"empty reply at max_tokens={tok} reasoning={reas}"
+                self.home.log("error", f"couldn't form a memory ({model}): {reason}")
+                if attempt + 1 < len(plans) and self.retry_delay > 0:
+                    await asyncio.sleep(self.retry_delay)
+
         if self.fallback and self.fallback != model:
-            attempts.append((self.fallback, ON_BEHALF.format(name=profile.get("name"), model=model) + prompt))
-        for who, text in attempts:
+            fb_prompt = ON_BEHALF.format(name=profile.get("name"), model=model) + prompt
             try:
-                msg, cost = await llm.chat(who, [{"role": "user", "content": text}],
-                                           max_tokens=words * 3, reasoning="low")
+                msg, cost = await llm.chat(self.fallback, [{"role": "user", "content": fb_prompt}],
+                                           max_tokens=base_tokens, reasoning="low")
             except llm.LLMError as e:
-                if who == model and ("refus" in str(e).lower() or "content_filter" in str(e).lower()):
-                    self.refused = True
-                self.home.log("error", f"couldn't form a memory ({who}): {e}")
-                continue
+                self.home.log("error", f"couldn't form a memory ({self.fallback}): {e}")
+                return None
             out = (msg.get("content") or "").strip()
             if out:
-                return out, who, cost
-            if who == model:
-                self.refused = True  # an empty answer to a memory request, usually a refusal
+                self.home.log("memory", f"wrote via fallback {self.fallback} ({reason})", level=1)
+                return out, self.fallback, cost
         return None
 
 
