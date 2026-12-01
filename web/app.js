@@ -23,6 +23,7 @@ const el = (tag, attrs = {}, ...kids) => {
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 const TABS = [["house", "House"], ["chat", "Chat"], ["board", "Noticeboard"], ["gallery", "Gallery"], ["shelf", "Shelf"], ["out", "Out"]];
+const isLocalHost = ["localhost", "127.0.0.1", "::1"].includes(location.hostname);
 const state = {
   overview: null, events: [], latest: 0, residents: {}, ok: true, unlocked: false, publicMode: false,
   tab: "house", room: null, follow: null,
@@ -865,7 +866,7 @@ async function pollEvents() {
 async function pollSlow() {
   try {
     const r = await api("api/residents");
-    state.publicMode = !!r.public;
+    state.publicMode = !!r.public && !isLocalHost;
     state.residents = Object.fromEntries(r.residents.map((x) => [x.id, x]));
     state.unlocked = !state.publicMode && !!r.unlocked;
     if (!state.unlocked && !state.publicMode && stored(KEY) && r.residents.length) store(KEY, "");
