@@ -1,7 +1,7 @@
 """Picture frames on the walls: in the commons, the studio and the library.
 
-A frame goes by the clock (`times`; settings.json "frame_times", 11:00 and
-14:00 unless it says otherwise) and changes three times a day. The first time
+A frame goes by the clock (`times`; settings.json "frame_times", 11:00, 14:00,
+18:00 and 20:00 unless it says otherwise). The first time
 anyone stirs in the morning, whenever that is, it paints the whole of the day
 before. At each of its times it paints the stretch since its last picture.
 Nothing changes it in between, however much is said, and after the last of
@@ -34,7 +34,7 @@ from .pictures import PictureError
 
 DEFAULT_MODEL = "openai/gpt-image-2.6-flare"
 DEFAULT_EVERY = 75
-DEFAULT_TIMES = ("11:00", "14:00", "20:00")  # by the clock: first paint once a room gets going, then waking + these times
+DEFAULT_TIMES = ("11:00", "14:00", "18:00", "20:00")  # by the clock: first paint once a room gets going, then waking + these times
 FIRST_AFTER = {"commons": 12, "studio": 6, "library": 6}  # events in a brand-new room before its first paint
 DAY_STARTS = 4          # o'clock: anything before it still belongs to the night before
 STRETCH_CHARS = 24000   # of talk the painter reads for one picture; more than that is thinned evenly, not cut short
