@@ -129,3 +129,29 @@ def test_runtime_re_shows_frames_on_look_and_attaches_postcards_and_check_pictur
     r.conv_since = None
     assert r._new_pictures() == []
 
+
+def test_image_receipt_logged_once_per_conversation(tmp_path, monkeypatch):
+    from resident import llm
+    from resident.home import Home
+    from resident.runtime import Resident, render
+
+    home = Home(str(tmp_path), "opus")
+    home.create("Claude Opus 5.5", "anthropic/claude-opus-5.5", connections=[])
+    r = Resident(home, [])
+
+    async def fake_accepts(model): return True
+    async def fake_fetch(url): return "data:image/jpeg;base64,AAAA"
+    monkeypatch.setattr(llm, "accepts_images", fake_accepts)
+    monkeypatch.setattr(llm, "fetch_picture", fake_fetch)
+
+    url = "http://127.0.0.1:8771/api/pictures/20261201-164712-coober.jpg"
+    asyncio.run(r._with_pictures(("stable", "fresh"), [("postcard from Neon at Coober Pedy", url)], "new"))
+    # Repeating in the same conversation (wait turn) must not duplicate the receipt
+    asyncio.run(r._with_pictures(("stable", "fresh"), [("postcard from Neon at Coober Pedy", url)], "new"))
+
+    saw = [e for e in home.log_tail(20) if e["kind"] == "saw"]
+    assert len(saw) == 1
+    rendered = render(saw[0])
+    assert "image receipt" in rendered and "20261201-164712-coober.jpg" in rendered and "Coober Pedy" in rendered
+
+

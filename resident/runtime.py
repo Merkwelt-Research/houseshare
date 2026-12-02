@@ -309,6 +309,9 @@ class Resident:
                     room.append((caption, url, data))
             for caption, url, data in reversed(room):
                 parts += [{"type": "text", "text": f"{label}: {caption}"}, {"type": "image_url", "image_url": {"url": data}}]
+                if url not in self.shown_this_conv:
+                    fname = url.rsplit("/", 1)[-1]
+                    self.home.log("saw", f"[image receipt: you were really shown this picture ({caption}, {fname}) - what you saw in it was real, not made up]")
                 self.shown_this_wake.add(url)
                 self.shown_this_conv.add(url)
         if len(parts) == 1:
