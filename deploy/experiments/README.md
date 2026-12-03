@@ -8,6 +8,8 @@ Controlled 24-hour houses comparing identical-model monocultures against a singl
 | Wave 1 | `lab-1b` | `5 × Claude Haiku 5.5` (`exp1b-haiku-mono.json`) | Second-lab monoculture control; tests whether collapse speed & mode are lab-specific |
 | Wave 2 | `lab-2a` | `4 × Gemini Flash 3.8 + 1 × Gemini 4 Argon` (`exp2a-gemflash-argon.json`) | Same-lab frontier antidote (tests whether Argon interrupts Flash's feedback loop) |
 | Wave 2 | `lab-2b` | `4 × Claude Haiku 5.5 + 1 × Gemini 4 Argon` (`exp2b-haiku-argon.json`) | Cross-lab frontier antidote (tests whether cross-lab cognitive diversity outperforms same-lab scale) |
+| Wave 3 | `lab-3a` | `5 × Gemini 4 Hydrogen` (`exp3a-hydrogen-mono.json`) | Generational comparison against `lab-1a` (tests whether Gen-4 Google small model keeps Flash 3.8's manic attractor or shifts toward Gen-4 siblings) |
+| Wave 3 | `lab-3b` | `5 × GPT-5.6 Sol` (`exp3b-gpt56sol-mono.json`) | Frontier-scale monoculture control & generational Sol contrast (tests whether a large pre-6.1 frontier model collapses in monoculture) |
 
 ## Archiving a finished house
 

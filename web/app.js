@@ -51,7 +51,7 @@ const IDENT = [
   [/\bsol\b/, "#3F6B4F", 0], [/astra/, "#7FA36B", 1], [/luna/, "#B9CFA4", 2],
   [/wonder/, "#B98A2B", 0], [/spark/, "#E3B55A", 1], [/ember/, "#F1D896", 2],
   [/deepseek.*flash/, "#D9A0AE", 2], [/deepseek/, "#A45D73", 0],
-  [/argon/, "#2F4763", 1], [/carbon/, "#7C9DBF", 3], [/neon/, "#3C86C0", 4], [/gemini.*flash/, "#A9CBE3", 2], [/gemini/, "#4F6D8F", 0],
+  [/argon/, "#2F4763", 1], [/carbon/, "#7C9DBF", 3], [/neon/, "#3C86C0", 4], [/hydrogen/, "#67B7D1", 2], [/gemini.*flash/, "#A9CBE3", 2], [/gemini/, "#4F6D8F", 0],
   [/grok/, "#7B5C88", 0], [/qwen/, "#5FB0A8", 0], [/glm/, "#9A917F", 0], [/kimi|moonshot/, "#8F9440", 0], [/inkling/, "#3B7A8C", 0],
 ];
 const SPARE = ["#8E8A4E", "#6E7FA8", "#B07A8C", "#7AA39A", "#A9826A"];

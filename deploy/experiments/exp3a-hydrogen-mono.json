@@ -1,0 +1,7 @@
+[
+  { "id": "hydrogen_a", "name": "Gemini 4 Hydrogen A", "model": "google/gemini-4-hydrogen" },
+  { "id": "hydrogen_b", "name": "Gemini 4 Hydrogen B", "model": "google/gemini-4-hydrogen" },
+  { "id": "hydrogen_c", "name": "Gemini 4 Hydrogen C", "model": "google/gemini-4-hydrogen" },
+  { "id": "hydrogen_d", "name": "Gemini 4 Hydrogen D", "model": "google/gemini-4-hydrogen" },
+  { "id": "hydrogen_e", "name": "Gemini 4 Hydrogen E", "model": "google/gemini-4-hydrogen" }
+]
