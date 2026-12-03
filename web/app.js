@@ -883,12 +883,15 @@ async function pollEvents() {
 }
 
 async function pollSlow() {
+  const reqKey = state.publicMode ? "" : stored(KEY);
   try {
     const r = await api("api/residents");
+    const curKey = (!!r.public && !isLocalHost) ? "" : stored(KEY);
+    if (curKey !== reqKey) return;  // unlock()/lock() changed the key while this poll was in flight
     state.publicMode = !!r.public && !isLocalHost;
     state.residents = Object.fromEntries(r.residents.map((x) => [x.id, x]));
     state.unlocked = !state.publicMode && !!r.unlocked;
-    if (!state.unlocked && !state.publicMode && stored(KEY) && r.residents.length) store(KEY, "");
+    if (!state.unlocked && !state.publicMode && reqKey && r.residents.length) store(KEY, "");
     state.overview = await api("api/overview");
     state.ok = true;
   } catch { state.ok = false; }
