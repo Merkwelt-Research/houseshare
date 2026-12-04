@@ -295,21 +295,42 @@ def build(world: World, homes_dir=None, pictures=None, frames=(), public_mode=Fa
     @server.custom_route("/api/events", methods=["GET"])
     async def events(request: Request):
         since = int(request.query_params.get("since", 0) or 0)
+        before = int(request.query_params.get("before", 0) or 0)
+        limit = max(1, min(10000, int(request.query_params.get("limit", 500) or 500)))
+
+        def slice_items():
+            evs = world.events
+            first_id = evs[0]["id"] if evs else None
+            if before > 0:
+                items = [e for e in evs if e["id"] < before][-limit:]
+            else:
+                items = [e for e in evs if e["id"] > since][-limit:]
+            oldest = items[0]["id"] if items else None
+            has_more = bool(first_id is not None and oldest is not None and oldest > first_id)
+            return items, oldest, has_more, len(evs)
+
         if admin(request):
-            items = [e for e in world.events if e["id"] > since][-500:]
-            return JSONResponse({"latest": world.state["seq"], "unlocked": True, "events": [
-                {**e, "line": world.line(e)} for e in items]}, headers=PRIV_HEADERS)
+            items, oldest, has_more, total = slice_items()
+            return JSONResponse({
+                "latest": world.state["seq"], "unlocked": True, "total": total,
+                "oldest": oldest, "has_more": has_more,
+                "events": [{**e, "line": world.line(e)} for e in items],
+            }, headers=PRIV_HEADERS)
 
         def build_public():
-            items = [e for e in world.events if e["id"] > since][-500:]
+            items, oldest, has_more, total = slice_items()
             out = []
             for e in items:
                 if e["kind"] in ("dm", "poke"):
                     e = {**e, "text": "", "private": True}
                 out.append(public({**e, "line": world.line(e)}))
-            return {"latest": world.state["seq"], "unlocked": False, "events": out}
+            return {
+                "latest": world.state["seq"], "unlocked": False, "total": total,
+                "oldest": oldest, "has_more": has_more, "events": out,
+            }
 
-        data = cached_public(("events", since, world.state["seq"]), build_public)
+        cache_key = ("events", since, before, limit, world.state["seq"] if before == 0 else "hist")
+        data = cached_public(cache_key, build_public, ttl=60.0 if before > 0 else 2.0)
         return JSONResponse(data, headers=PUB_HEADERS)
 
     # ─── managing the house while it runs (guest passes) ────────────────

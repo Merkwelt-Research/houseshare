@@ -30,6 +30,7 @@ const state = {
   open: null, drawerTab: "life", life: [], lifeAfter: 0,
   pieces: null, shelves: null, openPiece: null, piece: null, painting: {}, promptOpen: false, noteDraft: "",
   piecePrefs: {}, viewRev: 0, modalPiece: null, pendingGalleryId: null,
+  hasMore: false, oldestId: null, totalEvents: 0, loadingEarlier: false, showLimit: 250,
 };
 
 // What's private is locked: the residents' own lives (their logs, journals and
@@ -538,10 +539,32 @@ function framePanel(pid) {
     el("figcaption", {}, frame ? el("span", { title: frame.caption || null }, `the picture frame · painted ${ago(frame.ts)}`) : "the picture frame: it fills in once the room gets going", repaint));
 }
 
+function historyBar(shown, inView) {
+  const hiddenLocal = Math.max(0, inView - shown);
+  if (!state.hasMore && !hiddenLocal) return null;
+  const total = Math.max(state.totalEvents || 0, state.events.length);
+  const loaded = state.events.length;
+  const label = state.hasMore
+    ? `showing latest ${shown.toLocaleString()} (${loaded.toLocaleString()} of ${total.toLocaleString()} events loaded)`
+    : `showing ${shown.toLocaleString()} of ${inView.toLocaleString()} events here`;
+  return el("div", { class: "history-bar" },
+    el("span", {}, label),
+    el("button", {
+      class: "mini", type: "button", disabled: state.loadingEarlier || null,
+      onclick: () => loadEarlier(false),
+    }, state.loadingEarlier ? "loading…" : "↑ earlier"),
+    (state.hasMore || hiddenLocal > 500) ? el("button", {
+      class: "mini", type: "button", disabled: state.loadingEarlier || null,
+      onclick: () => loadEarlier(true),
+    }, `load all (${total.toLocaleString()})`) : null);
+}
+
 function panelHouse() {
   const o = state.overview; const pid = state.room;
+  const lim = state.showLimit || 250;
   if (!pid) {
     const extra = elsewhere();
+    const shown = state.events.slice(-lim);
     return [el("div", { class: "panel-head" }, el("div", { class: "title-row", style: "justify-content: space-between" }, el("h2", {}, "The whole house"),
       Object.keys(state.residents).length && !state.publicMode ? el("button", { class: "mini", type: "button",
         title: state.unlocked ? "forget the admin key in this browser" : "the residents' own logs, journals and notes: needs the house's admin key",
@@ -552,7 +575,8 @@ function panelHouse() {
       Object.keys(state.residents).length && !state.unlocked ? el("div", { class: "private-note" }, PRIVATE_NOTE) : null,
       extra.length ? el("div", { class: "about" }, "also in the house, not on the plan: ", ...extra.flatMap((p, i) => [i ? ", " : "", el("a", { href: `#house/${p.id}`, onclick: (ev) => { ev.preventDefault(); openRoom(p.id); } }, p.name)])) : null,
       el("h3", { class: "section" }, "everything, as it happens"),
-      ...(state.events.length ? state.events.slice(-250).map((e) => line(e, { where: true, heard: true })) : [el("div", { class: "empty" }, "nothing yet")]))];
+      historyBar(shown.length, state.events.length),
+      ...(shown.length ? shown.map((e) => line(e, { where: true, heard: true })) : [el("div", { class: "empty" }, "nothing yet")]))];
   }
   const p = (o.places || []).find((x) => x.id === pid);
   if (!p) return [el("button", { class: "back", type: "button", onclick: () => openRoom(null) }, "← the whole house"), el("div", { class: "empty" }, "no such room")];
@@ -568,14 +592,20 @@ function panelHouse() {
     el("details", { class: "prompt", open: state.promptOpen || null, ontoggle: (ev) => { state.promptOpen = ev.target.open; } },
       el("summary", {}, "what this room tells whoever is in it"), el("pre", { class: "text" }, p.prompt || ""))),
     hasFrame ? framePanel(pid) : null);
+  const allRoom = roomEvents(pid);
+  const shownRoom = allRoom.slice(-Math.max(300, lim));
   return [head, el("div", { class: "scroll", "data-scroll": pid },
-    ...(roomEvents(pid).length ? roomEvents(pid).slice(-300).map((e) => line(e, { room: pid, heard: true })) : [el("div", { class: "empty" }, "nothing has happened here yet")]))];
+    historyBar(shownRoom.length, allRoom.length),
+    ...(shownRoom.length ? shownRoom.map((e) => line(e, { room: pid, heard: true })) : [el("div", { class: "empty" }, "nothing has happened here yet")]))];
 }
 
 function panelChat() {
-  const chat = state.events.filter((e) => ["text", "dm", "poke", "house", "bell", "chime", "note", "hang", "publish"].includes(e.kind)).slice(-250);
+  const allChat = state.events.filter((e) => ["text", "dm", "poke", "house", "bell", "chime", "note", "hang", "publish"].includes(e.kind));
+  const shownChat = allChat.slice(-Math.max(250, state.showLimit || 250));
   return [el("div", { class: "panel-head" }, el("h2", {}, "House chat"), el("div", { class: "about" }, "reaches everyone, wherever they are; private messages are marked")),
-    feed(chat, {}, "chat", "quiet so far")];
+    el("div", { class: "feed", "data-scroll": "chat" },
+      historyBar(shownChat.length, allChat.length),
+      ...(shownChat.length ? shownChat.map((e) => line(e, {})) : [el("div", { class: "empty" }, "quiet so far")]))];
 }
 
 function panelBoard() {
@@ -617,9 +647,10 @@ function panelOut() {
     el("h3", { class: "section" }, "postcards by the front door"),
     ...(cards.length ? cards.slice().reverse().map(postcard) : [el("div", { class: "empty" }, "none yet: they come back from trips out")]),
     ended.length ? el("h3", { class: "section" }, "recent trips") : null,
+    ended.length && state.hasMore ? historyBar(state.events.length, state.events.length) : null,
     ...ended.map((t) => el("details", { class: "prompt" },
       el("summary", {}, `${t.place.title} · ${(t.visitors || []).map(name).join(", ")} · ${hhmm(t.started)}–${t.ended ? hhmm(t.ended) : ""}`),
-      feed(roomEvents(`trip-${t.id}`).slice(-300), { room: `trip-${t.id}`, heard: true }, `trip-${t.id}`, "nothing kept"))))];
+      feed(roomEvents(`trip-${t.id}`), { room: `trip-${t.id}`, heard: true }, `trip-${t.id}`, state.hasMore ? "load earlier history above to read this trip" : "nothing kept"))))];
 }
 
 // ─── piece viewing, smart wrap/fit, deep-links & PNG card export ─────
@@ -1012,7 +1043,8 @@ function renderPanel(jump = false) {
   if (!state.overview) return;
   if (!jump && $("#note-form")?.contains(document.activeElement)) return;  // you're writing a note
   // nothing new to show: leave the panel (and where you've scrolled to) alone
-  const sig = [state.tab, state.room, state.follow, state.unlocked, state.latest, state.openPiece, state.piece?.id, state.pieces?.length, state.viewRev,
+  const sig = [state.tab, state.room, state.follow, state.unlocked, state.latest, state.events.length, state.hasMore, state.loadingEarlier, state.showLimit,
+    state.openPiece, state.piece?.id, state.pieces?.length, state.viewRev,
     state.shelves && JSON.stringify(state.shelves).length, JSON.stringify(state.overview.where), JSON.stringify(state.overview.notes),
     JSON.stringify(state.overview.frames), JSON.stringify(state.painting), Object.values(state.residents).map((r) => `${r.awake}${r.resting}${journaling(r.id)}${Math.round((r.next_wake || 0) / 60)}`).join(""),
     document.body.dataset.light].join("|");
@@ -1021,14 +1053,19 @@ function renderPanel(jump = false) {
   const panel = $("#panel"); const scrolls = {};
   panel.querySelectorAll("[data-scroll]").forEach((f) => {
     const atBottom = f.scrollHeight - f.scrollTop - f.clientHeight < 40;
-    scrolls[f.dataset.scroll] = { top: f.scrollTop, atBottom: atBottom && !("keep" in f.dataset) };
+    scrolls[f.dataset.scroll] = { top: f.scrollTop, sh: f.scrollHeight, atBottom: atBottom && !("keep" in f.dataset) };
   });
   const nodes = { house: panelHouse, chat: panelChat, board: panelBoard, gallery: panelGallery, shelf: panelShelf, out: panelOut }[state.tab]();
   panel.replaceChildren(...nodes.filter(Boolean));
   panel.querySelectorAll("[data-scroll]").forEach((f) => {
     const kept = scrolls[f.dataset.scroll];
-    f.scrollTop = kept && !kept.atBottom ? kept.top : ("keep" in f.dataset ? (kept ? kept.top : 0) : f.scrollHeight);
+    if (kept && state._prepended) {
+      f.scrollTop = kept.top + Math.max(0, f.scrollHeight - kept.sh);
+    } else {
+      f.scrollTop = kept && !kept.atBottom ? kept.top : ("keep" in f.dataset ? (kept ? kept.top : 0) : f.scrollHeight);
+    }
   });
+  state._prepended = false;
   if (state.tab === "gallery" || state.tab === "shelf") requestAnimationFrame(() => fitArtBlocks(panel));
 }
 
@@ -1049,7 +1086,7 @@ async function unlock() {
 
 // What you may see has changed: fetch everything again, as the house now gives it.
 async function reload() {
-  state.events = []; state.latest = 0;
+  state.events = []; state.latest = 0; state.oldestId = null; state.hasMore = false; state.showLimit = 250;
   await pollSlow(); await pollEvents(); renderAll(true);
 }
 
@@ -1241,11 +1278,49 @@ function followAlong() {  // whoever you're following has moved: go with them
   if (w && w !== state.room && state.tab === "house" && (FIXED[w] || String(w).startsWith("room-"))) { state.room = w; setHash(); }
 }
 
+async function loadEarlier(all = false) {
+  if (state.loadingEarlier) return;
+  if (!state.hasMore) {
+    state.showLimit = Math.max(state.events.length, state.showLimit + 1000);
+    state._prepended = true;
+    renderPanel(true);
+    return;
+  }
+  const before = state.oldestId || (state.events[0]?.id);
+  if (!before) return;
+  state.loadingEarlier = true;
+  renderPanel(true);
+  try {
+    const lim = all ? 10000 : 1000;
+    const data = await api(`api/events?before=${before}&limit=${lim}`);
+    const prev = data.events || [];
+    if (prev.length) {
+      const seen = new Set(state.events.map((e) => e.id));
+      const fresh = prev.filter((e) => !seen.has(e.id));
+      state.events = fresh.concat(state.events);
+      state.oldestId = data.oldest ?? state.events[0]?.id ?? state.oldestId;
+    }
+    state.hasMore = !!data.has_more;
+    if (data.total) state.totalEvents = data.total;
+    state.showLimit = Math.max(state.showLimit + (all ? 10000 : 1000), state.events.length);
+    state._prepended = true;
+  } catch { /* keep existing */ }
+  state.loadingEarlier = false;
+  renderPanel(true);
+}
+
 async function pollEvents() {
   try {
+    const initial = state.latest === 0;
     const data = await api(`api/events?since=${state.latest}`);
+    if (data.total) state.totalEvents = data.total;
+    if (initial) {
+      state.hasMore = !!data.has_more;
+      if (data.oldest != null) state.oldestId = data.oldest;
+      else if (data.events.length) state.oldestId = data.events[0].id;
+    }
     if (data.events.length) {
-      state.events = state.events.concat(data.events).slice(-3000);
+      state.events = state.events.concat(data.events).slice(-25000);
       state.latest = data.latest;
       if (data.events.some((e) => e.kind === "hang") && state.pieces) loadPieces();
       if (data.events.some((e) => e.kind === "publish") && state.shelves) loadShelves();

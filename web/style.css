@@ -101,6 +101,8 @@ a:hover { color: var(--ink); }
 .gum { display: inline-block; vertical-align: -0.28em; flex: none; }
 .feed { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 160px; padding-right: 6px; }
 .feed .empty, .empty { color: var(--faint); font-style: italic; }
+.history-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; background: var(--paper); border: 1px dashed var(--line); font-size: 12px; color: var(--mute); }
+.history-bar .mini { font-size: 11px; padding: 2px 8px; min-height: 24px; }
 .scroll { overflow-y: auto; flex: 1; min-height: 160px; display: flex; flex-direction: column; gap: 10px; padding-right: 6px; }
 
 /* ─── lines ─── */
