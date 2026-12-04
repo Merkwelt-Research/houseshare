@@ -29,6 +29,7 @@ const state = {
   tab: "house", room: null, follow: null,
   open: null, drawerTab: "life", life: [], lifeAfter: 0,
   pieces: null, shelves: null, openPiece: null, piece: null, painting: {}, promptOpen: false, noteDraft: "",
+  piecePrefs: {}, viewRev: 0, modalPiece: null, pendingGalleryId: null,
 };
 
 // What's private is locked: the residents' own lives (their logs, journals and
@@ -428,12 +429,25 @@ function planClick(ev) {
 // ─── getting about ───────────────────────────────────────────────────
 
 function setHash() {
-  try { history.replaceState(null, "", `#${state.tab}${state.tab === "house" && state.room ? "/" + state.room : ""}`); } catch { /* fine */ }
+  let h = `#${state.tab}`;
+  if (state.tab === "house" && state.room) h += "/" + state.room;
+  else if (state.tab === "shelf" && state.openPiece) h += "/" + encodeURIComponent(state.openPiece);
+  else if (state.tab === "gallery" && state.modalPiece?.kind === "gallery") h += "/" + encodeURIComponent(state.modalPiece.id);
+  try { history.replaceState(null, "", h); } catch { /* fine */ }
 }
 function readHash() {
-  const [tab, room] = location.hash.slice(1).split("/");
+  const raw = location.hash.slice(1);
+  const slash = raw.indexOf("/");
+  const tab = slash === -1 ? raw : raw.slice(0, slash);
+  const rest = slash === -1 ? "" : raw.slice(slash + 1);
   if (TABS.some(([t]) => t === tab)) state.tab = tab;
-  state.room = tab === "house" && room ? room : state.room;
+  if (tab === "house" && rest) state.room = rest;
+  if (tab === "shelf" && rest) {
+    try { state.openPiece = decodeURIComponent(rest); } catch { state.openPiece = rest; }
+  }
+  if (tab === "gallery" && rest) {
+    try { state.pendingGalleryId = decodeURIComponent(rest); } catch { state.pendingGalleryId = rest; }
+  }
 }
 function openRoom(pid, keepFollow = false) {
   state.room = pid; state.tab = "house"; if (!keepFollow) state.follow = null;
@@ -608,12 +622,346 @@ function panelOut() {
       feed(roomEvents(`trip-${t.id}`).slice(-300), { room: `trip-${t.id}`, heard: true }, `trip-${t.id}`, "nothing kept"))))];
 }
 
+// ─── piece viewing, smart wrap/fit, deep-links & PNG card export ─────
+
+function defaultPieceView(text, isGallery) {
+  if (isGallery) return { mode: "fit", theme: "dark", zoom: 1 };
+  const s = String(text || "");
+  const lines = s.split("\n");
+  const maxCols = lines.reduce((m, l) => Math.max(m, l.length), 0);
+  const artChars = (s.match(/[█▓▒░▄▀■□▪▫─│┌┐└┘├┤┬┴┼╭╮╰╯═║╔╗╚╝▀▄▌▐⠁-⣿]/g) || []).length;
+  const asciiArtLines = lines.filter((l) => /([/\\|_+=*#~^])\1{2,}/.test(l)).length;
+  if (maxCols > 105) return { mode: "wrap", theme: "paper", zoom: 1 };
+  if (artChars >= 10 || (lines.length >= 6 && asciiArtLines >= 3)) return { mode: "fit", theme: "dark", zoom: 1 };
+  return { mode: "wrap", theme: "paper", zoom: 1 };
+}
+
+function getPiecePrefs(key, text, isGallery) {
+  if (!state.piecePrefs[key]) state.piecePrefs[key] = defaultPieceView(text, isGallery);
+  return state.piecePrefs[key];
+}
+
+function piecePermalink(item) {
+  const base = location.href.split("#")[0];
+  return `${base}#${item.kind}/${encodeURIComponent(item.id)}`;
+}
+
+async function copyTextFeedback(btn, text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = el("textarea", { style: "position:fixed;opacity:0" });
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch { /* ignore */ }
+    ta.remove();
+  }
+  const orig = btn.textContent;
+  btn.textContent = label || "copied!";
+  setTimeout(() => { btn.textContent = orig; }, 1400);
+}
+
+let _monoRatio = null;
+function monoCharRatio(fontFamily) {
+  if (_monoRatio) return _monoRatio;
+  const probe = el("span", { style: `position:fixed;visibility:hidden;white-space:pre;font:16px ${fontFamily}` }, "MMMMMMMMMM");
+  document.body.append(probe);
+  const w = probe.getBoundingClientRect().width;
+  probe.remove();
+  _monoRatio = w > 10 ? (w / 10) / 16 : 0.52;
+  return _monoRatio;
+}
+
+function fitArtBlocks(root = document) {
+  root.querySelectorAll("pre.art.mode-fit").forEach((pre) => {
+    const text = pre.textContent || "";
+    const maxCols = text.split("\n").reduce((m, l) => Math.max(m, l.length), 1);
+    const cs = getComputedStyle(pre);
+    const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) + 4;
+    const avail = Math.max(160, (pre.parentElement?.clientWidth || pre.clientWidth) - pad);
+    const ratio = monoCharRatio(cs.fontFamily);
+    const zoom = parseFloat(pre.dataset.zoom || "1") || 1;
+    const maxPx = pre.dataset.modal === "1" ? 19 : 14.5;
+    const ideal = (avail / Math.max(maxCols, 24)) / ratio;
+    const px = Math.max(5.5, Math.min(maxPx, ideal)) * zoom;
+    pre.style.fontSize = `${px.toFixed(2)}px`;
+  });
+  root.querySelectorAll("pre.art.mode-wrap, pre.art.mode-raw").forEach((pre) => {
+    const zoom = parseFloat(pre.dataset.zoom || "1") || 1;
+    const base = pre.classList.contains("mode-wrap") ? 14 : (window.innerWidth <= 700 ? 10 : 13);
+    pre.style.fontSize = zoom === 1 ? "" : `${(base * zoom).toFixed(2)}px`;
+  });
+}
+
+function wrapCanvasLines(ctx, text, maxWidth) {
+  const out = [];
+  for (const para of String(text || "").split("\n")) {
+    if (!para) { out.push(""); continue; }
+    if (ctx.measureText(para).width <= maxWidth) { out.push(para); continue; }
+    const words = para.split(/(\s+)/);
+    let cur = "";
+    for (const w of words) {
+      if (ctx.measureText(cur + w).width <= maxWidth) {
+        cur += w;
+      } else {
+        if (cur.trimEnd()) out.push(cur.trimEnd());
+        if (ctx.measureText(w.trimStart()).width > maxWidth) {
+          let chunk = "";
+          for (const ch of w.trimStart()) {
+            if (ctx.measureText(chunk + ch).width > maxWidth && chunk) { out.push(chunk); chunk = ch; }
+            else chunk += ch;
+          }
+          cur = chunk;
+        } else {
+          cur = w.trimStart();
+        }
+      }
+    }
+    if (cur) out.push(cur.trimEnd());
+  }
+  return out;
+}
+
+async function exportPiecePng(item, prefs, btn) {
+  const orig = btn.textContent;
+  btn.textContent = "saving…";
+  try {
+    if (document.fonts?.ready) await document.fonts.ready;
+    const dpr = 2;
+    const W = 1120;
+    const padX = 44, padTop = 38, padBot = 32;
+    const boxPadX = 28, boxPadY = 26;
+    const innerW = W - padX * 2 - boxPadX * 2;
+    const dark = prefs.theme !== "paper";
+    const bgPaper = "#F4F3EE", ink = "#161614", mute = "#5A5953", rule = "#D6D4CC";
+    const boxBg = dark ? "#181816" : "#FCFBF8";
+    const boxInk = dark ? "#F4F3EE" : "#161614";
+    const monoFont = '"Iosevka Term", "Iosevka", ui-monospace, Menlo, Consolas, monospace';
+    const dispFont = '"Fraunces", Georgia, serif';
+
+    const probe = document.createElement("canvas").getContext("2d");
+    const rawLines = String(item.text || "").split("\n");
+    let fontSize, lineH, renderLines;
+    if (prefs.mode === "wrap") {
+      fontSize = 17;
+      lineH = 27;
+      probe.font = `${fontSize}px ${monoFont}`;
+      renderLines = wrapCanvasLines(probe, item.text || "", innerW);
+    } else {
+      const maxCols = rawLines.reduce((m, l) => Math.max(m, l.length), 1);
+      probe.font = `16px ${monoFont}`;
+      const cw16 = probe.measureText("MMMMMMMMMM").width / 10 || 8.4;
+      const ideal = (innerW / Math.max(maxCols, 24)) / (cw16 / 16);
+      fontSize = Math.max(8.5, Math.min(18, ideal));
+      lineH = Math.round(fontSize * 1.24);
+      renderLines = rawLines;
+    }
+
+    const MAX_LINES = 180;
+    let truncated = false;
+    if (renderLines.length > MAX_LINES) {
+      renderLines = renderLines.slice(0, MAX_LINES);
+      truncated = true;
+    }
+
+    // Wrap title if long
+    probe.font = `700 32px ${dispFont}`;
+    const titleLines = wrapCanvasLines(probe, item.title || "Untitled", W - padX * 2);
+    const headH = titleLines.length * 38 + (item.sub ? 26 : 8) + (item.note ? 24 : 0) + 18;
+    const boxH = boxPadY * 2 + Math.max(1, renderLines.length) * lineH + (truncated ? 30 : 0);
+    const footH = 44;
+    const H = padTop + headH + boxH + footH + padBot;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+
+    // Paper background + crisp border
+    ctx.fillStyle = bgPaper;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
+
+    // Title & meta
+    let y = padTop + 28;
+    ctx.fillStyle = ink;
+    ctx.font = `700 32px ${dispFont}`;
+    for (const tl of titleLines) {
+      ctx.fillText(tl, padX, y);
+      y += 38;
+    }
+    if (item.sub) {
+      ctx.fillStyle = mute;
+      ctx.font = `14px ${monoFont}`;
+      ctx.fillText(item.sub, padX, y - 6);
+      y += 22;
+    }
+    if (item.note) {
+      ctx.fillStyle = mute;
+      ctx.font = `italic 15px ${dispFont}`;
+      ctx.fillText(item.note.slice(0, 120), padX, y - 4);
+      y += 22;
+    }
+
+    // Content sheet box
+    const boxY = padTop + headH;
+    ctx.fillStyle = boxBg;
+    ctx.fillRect(padX, boxY, W - padX * 2, boxH);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(padX, boxY, W - padX * 2, boxH);
+
+    // Masking tape strips in dark mode
+    if (dark) {
+      for (const [tx, rot] of [[padX + 54, -0.07], [W - padX - 114, 0.06]]) {
+        ctx.save();
+        ctx.translate(tx + 30, boxY);
+        ctx.rotate(rot);
+        ctx.fillStyle = "#E3B55A";
+        ctx.fillRect(-32, -10, 64, 19);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-32, -10, 64, 19);
+        ctx.restore();
+      }
+    }
+
+    // Body text / art
+    ctx.fillStyle = boxInk;
+    ctx.font = `${fontSize.toFixed(2)}px ${monoFont}`;
+    let ty = boxY + boxPadY + fontSize;
+    for (const ln of renderLines) {
+      ctx.fillText(ln, padX + boxPadX, ty);
+      ty += lineH;
+    }
+    if (truncated) {
+      ctx.fillStyle = dark ? "#A8A7A0" : mute;
+      ctx.font = `italic 13px ${monoFont}`;
+      ctx.fillText(`… continued at ${location.host}${location.pathname}`, padX + boxPadX, ty + 8);
+    }
+
+    // Footer
+    const fy = H - padBot - 6;
+    ctx.strokeStyle = rule;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(padX, fy - 24); ctx.lineTo(W - padX, fy - 24); ctx.stroke();
+    ctx.fillStyle = mute;
+    ctx.font = `13px ${monoFont}`;
+    ctx.fillText("LIMINAL HOUSESHARE · " + (item.kind === "gallery" ? "STUDIO GALLERY" : "LIBRARY SHELF"), padX, fy);
+    const hostTxt = (location.host || "house.merkwelt.org") + (location.pathname !== "/" ? location.pathname.replace(/\/$/, "") : "");
+    ctx.fillStyle = ink;
+    ctx.font = `700 13px ${monoFont}`;
+    const hw = ctx.measureText(hostTxt).width;
+    ctx.fillText(hostTxt, W - padX - hw, fy);
+
+    const slug = String(item.title || "piece").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "piece";
+    const a = document.createElement("a");
+    a.download = `${slug}.png`;
+    a.href = canvas.toDataURL("image/png");
+    a.click();
+    btn.textContent = "saved!";
+  } catch (err) {
+    console.error("PNG export failed", err);
+    btn.textContent = "error";
+  }
+  setTimeout(() => { btn.textContent = orig; }, 1600);
+}
+
+function pieceToolbar(item, prefs, inModal = false) {
+  const isGallery = item.kind === "gallery";
+  const modes = isGallery ? [["fit", "fit"], ["raw", "1:1"], ["wrap", "wrap"]] : [["wrap", "wrap"], ["fit", "fit"], ["raw", "1:1"]];
+  const setPref = (patch) => {
+    Object.assign(prefs, patch);
+    state.viewRev++;
+    if (inModal) renderPieceModal();
+    renderPanel(true);
+  };
+  const copyStr = `${item.title}${item.by ? ` — ${item.by}` : ""}\n\n${item.text || ""}`;
+  return el("div", { class: inModal ? "modal-tools" : "piece-bar" },
+    ...modes.map(([m, lbl]) => el("button", {
+      class: `mini ${prefs.mode === m ? "on" : ""}`, type: "button",
+      title: m === "wrap" ? "word-wrap prose for easy reading" : m === "fit" ? "scale fixed-grid art to fit screen width" : "raw 1:1 monospace with horizontal scroll",
+      onclick: () => setPref({ mode: m }),
+    }, lbl)),
+    el("button", {
+      class: `mini ${prefs.theme === "paper" ? "on" : ""}`, type: "button",
+      title: "switch between dark sheet and paper",
+      onclick: () => setPref({ theme: prefs.theme === "paper" ? "dark" : "paper" }),
+    }, prefs.theme === "paper" ? "dark" : "paper"),
+    inModal ? el("button", { class: "mini", type: "button", title: "smaller text", onclick: () => setPref({ zoom: Math.max(0.7, +(prefs.zoom - 0.15).toFixed(2)) }) }, "A−") : null,
+    inModal ? el("button", { class: "mini", type: "button", title: "larger text", onclick: () => setPref({ zoom: Math.min(1.8, +(prefs.zoom + 0.15).toFixed(2)) }) }, "A+") : null,
+    !inModal ? el("button", { class: "mini", type: "button", title: "open full-screen viewer", onclick: () => openPieceModal(item) }, "expand") : null,
+    el("button", { class: "mini", type: "button", title: "copy direct shareable link", onclick: (ev) => {
+      if (item.kind === "shelf") { state.openPiece = item.id; setHash(); }
+      copyTextFeedback(ev.currentTarget, piecePermalink(item), "link copied!");
+    } }, "link"),
+    el("button", { class: "mini", type: "button", title: "copy plain text", onclick: (ev) => copyTextFeedback(ev.currentTarget, copyStr, "copied!") }, "copy"),
+    el("button", { class: "mini", type: "button", title: "download crisp PNG card to share", onclick: (ev) => exportPiecePng(item, prefs, ev.currentTarget) }, "save png"));
+}
+
+function pieceSheetNode(item, prefs, inModal = false) {
+  const themeCls = prefs.theme === "paper" ? "theme-paper" : "theme-dark";
+  const modeCls = `mode-${prefs.mode}`;
+  return el("div", { class: `sheet ${themeCls}` },
+    el("pre", {
+      class: `art ${themeCls} ${modeCls}`,
+      "data-zoom": String(prefs.zoom || 1),
+      "data-modal": inModal ? "1" : "0",
+    }, item.text || " "));
+}
+
+function openPieceModal(item) {
+  state.modalPiece = item;
+  if (item.kind === "gallery") setHash();
+  $("#modal-scrim").hidden = false;
+  $("#piece-modal").hidden = false;
+  renderPieceModal();
+}
+
+function closePieceModal() {
+  if (!state.modalPiece) return;
+  const wasGal = state.modalPiece.kind === "gallery";
+  state.modalPiece = null;
+  $("#modal-scrim").hidden = true;
+  $("#piece-modal").hidden = true;
+  if (wasGal) setHash();
+}
+
+function renderPieceModal() {
+  const item = state.modalPiece;
+  const modal = $("#piece-modal");
+  if (!item || !modal) return;
+  const prefs = getPiecePrefs(item.key, item.text, item.kind === "gallery");
+  modal.replaceChildren(
+    el("div", { class: "modal-head" },
+      el("div", { style: "min-width:0" },
+        el("h2", {}, item.title),
+        item.sub ? el("div", { class: "sub", style: "margin-top:3px" }, item.sub) : null,
+        item.note ? el("div", { class: "note-text" }, item.note) : null),
+      el("button", { class: "close", type: "button", onclick: closePieceModal, title: "Close", "aria-label": "Close" }, "✕")),
+    pieceToolbar(item, prefs, true),
+    el("div", { class: "modal-body" },
+      pieceSheetNode(item, prefs, true),
+      ...(item.margins || []).map((m) => el("div", { class: "box note" },
+        el("div", { class: "line" }, el("span", { class: "t" }, `page ${m.page} · ${hhmm(m.ts)}`), who(m.by)),
+        el("pre", { class: "text" }, m.text)))));
+  requestAnimationFrame(() => fitArtBlocks(modal));
+}
+
 function pieceNode(p) {
   const when = new Date(p.made * 1000).toLocaleString([], { ...tzOpt(), weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  return el("figure", { class: "piece" },
-    el("figcaption", {}, el("b", {}, p.title), " ", el("span", { class: "sub" }, [p.size, shortName(p.by_name), when].filter(Boolean).join(" · ")),
+  const sub = [p.size, shortName(p.by_name), when].filter(Boolean).join(" · ");
+  const item = { key: `gallery:${p.id}`, kind: "gallery", id: String(p.id), title: p.title, by: shortName(p.by_name), sub, note: p.note, text: p.text || " ", margins: [] };
+  const prefs = getPiecePrefs(item.key, item.text, true);
+  return el("figure", { class: "piece", "data-gallery-id": String(p.id) },
+    el("figcaption", {}, el("b", {}, p.title), " ", el("span", { class: "sub" }, sub),
       p.note ? el("div", { class: "note-text" }, p.note) : null),
-    el("div", { class: "sheet" }, el("pre", { class: "art" }, p.text || " ")));
+    pieceToolbar(item, prefs, false),
+    pieceSheetNode(item, prefs, false));
 }
 function panelGallery() {
   const pieces = state.pieces || [];
@@ -635,15 +983,27 @@ function panelShelf() {
         p.margins ? el("span", { class: "sub" }, ` · ${p.margins} in the margins`) : null))
         : [el("div", { class: "empty" }, s.slug === "residents" ? "nothing published yet" : "no .txt files found")]))));
   const p = state.piece;
-  const reader = el("div", { class: "reader", "data-scroll": "reader", "data-keep": "" },
-    !state.openPiece ? el("div", { class: "hand" }, "pick something from the shelves")
-      : !p ? el("div", { class: "empty" }, "…")
-      : p.error ? el("div", { class: "empty" }, "couldn't open that")
-      : [el("h3", { class: "section" }, p.title + (p.by ? ` · by ${shortName(p.by)}` : "")),
-         el("div", { class: "sheet" }, el("pre", { class: "art" }, p.text || " ")),
-         ...(p.margins || []).map((m) => el("div", { class: "box note" },
-           el("div", { class: "line" }, el("span", { class: "t" }, `page ${m.page} · ${hhmm(m.ts)}`), who(m.by)),
-           el("pre", { class: "text" }, m.text)))]);
+  let readerContent;
+  if (!state.openPiece) readerContent = [el("div", { class: "hand" }, "pick something from the shelves")];
+  else if (!p) readerContent = [el("div", { class: "empty" }, "…")];
+  else if (p.error) readerContent = [el("div", { class: "empty" }, "couldn't open that")];
+  else {
+    const byStr = p.by ? shortName(p.by) : "";
+    const item = {
+      key: `shelf:${p.id}`, kind: "shelf", id: p.id, title: p.title, by: byStr,
+      sub: byStr ? `by ${byStr}` : "", note: "", text: p.text || " ", margins: p.margins || [],
+    };
+    const prefs = getPiecePrefs(item.key, item.text, false);
+    readerContent = [
+      el("h3", { class: "section" }, p.title + (byStr ? ` · by ${byStr}` : "")),
+      pieceToolbar(item, prefs, false),
+      pieceSheetNode(item, prefs, false),
+      ...(p.margins || []).map((m) => el("div", { class: "box note" },
+        el("div", { class: "line" }, el("span", { class: "t" }, `page ${m.page} · ${hhmm(m.ts)}`), who(m.by)),
+        el("pre", { class: "text" }, m.text))),
+    ];
+  }
+  const reader = el("div", { class: "reader", "data-scroll": "reader", "data-keep": "" }, ...readerContent);
   return [el("div", { class: "panel-head" }, el("h2", {}, "The shelves"), el("div", { class: "about" }, "the library: writing and text art, and what readers left in the margins")),
     el("div", { class: "library" }, list, reader)];
 }
@@ -652,7 +1012,7 @@ function renderPanel(jump = false) {
   if (!state.overview) return;
   if (!jump && $("#note-form")?.contains(document.activeElement)) return;  // you're writing a note
   // nothing new to show: leave the panel (and where you've scrolled to) alone
-  const sig = [state.tab, state.room, state.follow, state.unlocked, state.latest, state.openPiece, state.piece?.id, state.pieces?.length,
+  const sig = [state.tab, state.room, state.follow, state.unlocked, state.latest, state.openPiece, state.piece?.id, state.pieces?.length, state.viewRev,
     state.shelves && JSON.stringify(state.shelves).length, JSON.stringify(state.overview.where), JSON.stringify(state.overview.notes),
     JSON.stringify(state.overview.frames), JSON.stringify(state.painting), Object.values(state.residents).map((r) => `${r.awake}${r.resting}${journaling(r.id)}${Math.round((r.next_wake || 0) / 60)}`).join(""),
     document.body.dataset.light].join("|");
@@ -669,6 +1029,7 @@ function renderPanel(jump = false) {
     const kept = scrolls[f.dataset.scroll];
     f.scrollTop = kept && !kept.atBottom ? kept.top : ("keep" in f.dataset ? (kept ? kept.top : 0) : f.scrollHeight);
   });
+  if (state.tab === "gallery" || state.tab === "shelf") requestAnimationFrame(() => fitArtBlocks(panel));
 }
 
 // ─── your own notes on the noticeboard, and asking a frame to repaint ─
@@ -848,9 +1209,11 @@ async function renderDrawer() {
 async function loadShelves() {
   try { state.shelves = (await api("api/library")).shelves; } catch { return; }
   if (state.tab === "shelf") renderPanel();
+  if (state.openPiece && (!state.piece || state.piece.id !== state.openPiece)) openPiece(state.openPiece);
 }
 async function openPiece(id) {
   state.openPiece = id; state.piece = null;
+  if (state.tab === "shelf") setHash();
   renderPanel();
   try { state.piece = await api(`api/library?piece=${encodeURIComponent(id)}`); } catch { state.piece = { error: true }; }
   if (state.tab === "shelf") renderPanel(true);
@@ -858,6 +1221,17 @@ async function openPiece(id) {
 async function loadPieces() {
   try { state.pieces = (await api("api/studio")).pieces; } catch { return; }
   if (state.tab === "gallery") renderPanel();
+  if (state.pendingGalleryId && state.pieces) {
+    const hit = state.pieces.find((x) => String(x.id) === String(state.pendingGalleryId));
+    state.pendingGalleryId = null;
+    if (hit) {
+      const when = new Date(hit.made * 1000).toLocaleString([], { ...tzOpt(), weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      openPieceModal({
+        key: `gallery:${hit.id}`, kind: "gallery", id: String(hit.id), title: hit.title, by: shortName(hit.by_name),
+        sub: [hit.size, shortName(hit.by_name), when].filter(Boolean).join(" · "), note: hit.note, text: hit.text || " ", margins: [],
+      });
+    }
+  }
 }
 
 // ─── polling ─────────────────────────────────────────────────────────
@@ -909,9 +1283,17 @@ function wire() {
     if (bv) bv.hidden = false;
   }
   $("#scrim").onclick = closeDrawer;
+  $("#modal-scrim").onclick = closePieceModal;
   $("#plan").addEventListener("click", planClick);
   $("#plan").addEventListener("keydown", planClick);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { if (state.modalPiece) closePieceModal(); else closeDrawer(); }
+  });
+  let rsz = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(rsz);
+    rsz = setTimeout(() => { fitArtBlocks($("#panel")); if (state.modalPiece) fitArtBlocks($("#piece-modal")); }, 80);
+  });
   window.addEventListener("hashchange", () => { readHash(); if (state.tab === "gallery") loadPieces(); if (state.tab === "shelf") loadShelves(); renderAll(true); });
 }
 
