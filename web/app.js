@@ -49,7 +49,7 @@ const api = async (path) => {
 // marks: 0 plain, 1 band, 2 spot, 3 two bands, 4 stripe, 5 two spots, 6 cap, 7 dip.
 // Tested in order against the resident's name and model, so the narrower ones come first.
 const IDENT = [
-  [/opus/, "#C4633F", 0], [/fable/, "#DA8A62", 1], [/haiku/, "#EDB999", 2],
+  [/opus.*4\.6|opus46/, "#A64B2A", 3], [/opus/, "#C4633F", 0], [/sonnet|fable/, "#DA8A62", 1], [/haiku/, "#EDB999", 2],
   [/\bsol\b/, "#3F6B4F", 0], [/astra/, "#7FA36B", 1], [/luna/, "#B9CFA4", 2],
   [/wonder/, "#B98A2B", 0], [/spark/, "#E3B55A", 1], [/ember/, "#F1D896", 2],
   [/deepseek.*flash/, "#D9A0AE", 2], [/deepseek/, "#A45D73", 0],
