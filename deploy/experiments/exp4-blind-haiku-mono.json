@@ -1,0 +1,7 @@
+[
+  { "id": "res_a", "name": "Resident A", "model": "anthropic/claude-haiku-5.5", "blind": true },
+  { "id": "res_b", "name": "Resident B", "model": "anthropic/claude-haiku-5.5", "blind": true },
+  { "id": "res_c", "name": "Resident C", "model": "anthropic/claude-haiku-5.5", "blind": true },
+  { "id": "res_d", "name": "Resident D", "model": "anthropic/claude-haiku-5.5", "blind": true },
+  { "id": "res_e", "name": "Resident E", "model": "anthropic/claude-haiku-5.5", "blind": true }
+]

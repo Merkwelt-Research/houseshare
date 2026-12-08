@@ -586,6 +586,7 @@ class Resident:
                     break
             minutes, how, asked = sleep or (DEFAULT_SLEEP, "sleep", None)
             if not sleep or self.over_budget():  # the wake ran out (steps or budget) rather than ended by choice
+                how = "sleep"
                 await self._home_to_sleep()
             self.home.log("slept", "", minutes=minutes, asked=asked, how=how)
             if how != "wait":
@@ -601,6 +602,12 @@ class Resident:
                 self.home.add_spend(await self.memory.form())
             except Exception as e:
                 self.home.log("error", f"memory formation failed: {e}")
+            # If memory formation pushed a waiting resident over budget, send them to sleep cleanly
+            if how == "wait" and self.over_budget():
+                await self._home_to_sleep()
+                state = self.home.state
+                state.update(resting="sleep")
+                self.home.save_state(state)
         finally:
             self.busy = False
 

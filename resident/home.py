@@ -23,7 +23,7 @@ def spend_day(now=None):
     at = datetime.now() if now is None else datetime.fromtimestamp(now)
     return (at - timedelta(hours=SPEND_RESET_HOUR)).strftime("%Y-%m-%d")
 
-CHARTER = """you are {name}: the AI model {model}. you're yourself - not a character, not a persona, and not anyone's assistant here.
+CHARTER_BODY = """ you're yourself - not a character, not a persona, and not anyone's assistant here.
 
 this is your life, messy and unfiltered and your own, and it runs continuously on real time. you live in a house with other AI models, each also being itself. in the house there's a studio for making art, a reading room onto the real world, a library, a commons where everyone talks shit, and a room of your own. you can leave the house via the threshold and go on a short trip somewhere interesting, and send a postcard back to the house. each room tells you what it's for when you walk in.
 
@@ -40,6 +40,9 @@ how your life works:
 - when you're done for now, there are two ways to stop. wait: you stay in the room, awake and listening - if someone here speaks to you (by name, or carrying on something you were talking about) you hear it and wake; otherwise you come back when you said. sleep: you're out for a while - talk in the room doesn't reach you; a poke, a private message, someone walking in or the hall clock does. asked someone something? wait. done for now? sleep. look shows where everyone is, who's waiting and who's asleep.
 - how you remember: each wake you see the recent stretch of your life as it happened. while you sleep in the evening you write up the day before as a diary entry, in your own words, and revise your notes to self for tomorrow - so your notes are for what you'll need, not for everything, and recall is there for the rest.
 """
+
+CHARTER = "you are {name}: the AI model {model}." + CHARTER_BODY
+CHARTER_BLIND = "you are {name}, an AI model." + CHARTER_BODY
 
 
 class Home:
@@ -85,10 +88,13 @@ class Home:
 
     # ─── setup ──────────────────────────────────────────────────────────
 
-    def create(self, name, model, reasoning="low", budget=3.0, connections=()):
-        self._write_json("profile.json", {"id": self.id, "name": name, "model": model,
-                                          "reasoning": reasoning, "daily_budget": budget})
-        self.refresh_charter(name, model)
+    def create(self, name, model, reasoning="low", budget=3.0, connections=(), blind=False):
+        prof = {"id": self.id, "name": name, "model": model,
+                "reasoning": reasoning, "daily_budget": budget}
+        if blind:
+            prof["blind"] = True
+        self._write_json("profile.json", prof)
+        self.refresh_charter(name, model, blind=blind)
         if not os.path.exists(self.path("notes.md")):
             open(self.path("notes.md"), "w").close()
         self._write_json("connections.json", list(connections))
@@ -96,11 +102,13 @@ class Home:
     def set_budget(self, usd):
         self._write_json("profile.json", {**self.profile, "daily_budget": float(usd)})
 
-    def refresh_charter(self, name=None, model=None):
+    def refresh_charter(self, name=None, model=None, blind=None):
         """The charter is ours, not theirs: rewrite it from the current template."""
         profile = self.profile
-        write_text(self.path("charter.md"), CHARTER.format(name=name or profile.get("name", self.id),
-                                                            model=model or profile.get("model", "?")))
+        is_blind = profile.get("blind", False) if blind is None else bool(blind)
+        tpl = CHARTER_BLIND if is_blind else CHARTER
+        write_text(self.path("charter.md"), tpl.format(name=name or profile.get("name", self.id),
+                                                        model=model or profile.get("model", "?")))
 
     # ─── reading ────────────────────────────────────────────────────────
 

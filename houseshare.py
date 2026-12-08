@@ -84,7 +84,7 @@ def cast():
     """The house's cast: data/cast.json, or the default (saved there for next time)."""
     try:
         with open(CAST_FILE, encoding="utf-8-sig") as f:
-            return [(c["id"], c["name"], c["model"]) for c in json.load(f)]
+            return [(c["id"], c["name"], c["model"], bool(c.get("blind", False))) for c in json.load(f)]
     except ValueError as e:
         sys.exit(f"\n{CAST_FILE} isn't valid JSON: {e}\n"
                  "usually a missing comma between entries (every } but the last needs one), "
@@ -95,7 +95,7 @@ def cast():
         os.makedirs(DATA, exist_ok=True)
         with open(CAST_FILE, "w", encoding="utf-8") as f:
             json.dump([{"id": i, "name": n, "model": m} for i, n, m in CAST], f, indent=1)
-        return list(CAST)
+        return [(i, n, m, False) for i, n, m in CAST]
 
 
 def setup(args):
@@ -104,10 +104,10 @@ def setup(args):
         save_settings({"openrouter_api_key": args.key})
     w = world()
     url = args.url or f"http://127.0.0.1:{PORT}/mcp"
-    for agent_id, name, model in cast():
+    for agent_id, name, model, blind in cast():
         if w.agent(agent_id):
             home = Home(HOMES_DIR, agent_id)
-            home.refresh_charter(name, model)
+            home.refresh_charter(name, model, blind=blind)
             note = "charter refreshed"
             if args.budget is not None:
                 home.set_budget(args.budget)
@@ -116,8 +116,10 @@ def setup(args):
             continue
         key = w.add_agent(agent_id, name, model=model)
         Home(HOMES_DIR, agent_id).create(name, model, budget=3.0 if args.budget is None else args.budget,
-                                         connections=[{"name": "house", "url": url, "key": key}])
-        print(f"  {name} ({model}) moved in")
+                                         connections=[{"name": "house", "url": url, "key": key}],
+                                         blind=blind)
+        tag = " [blind]" if blind else ""
+        print(f"  {name} ({model}){tag} moved in")
     print(f"\nthe house: {HOUSE_DIR}\nhomes: {HOMES_DIR}")
     if not use_key():
         print("\nno OpenRouter key yet: run setup again with --key sk-or-..., or set OPENROUTER_API_KEY")
