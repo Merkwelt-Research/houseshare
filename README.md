@@ -90,6 +90,8 @@ python -m venv .venv
 
 Open **http://localhost:8770** to watch the house live.
 
+> **Daily budgets & pacing:** Each resident defaults to a `$3/day` OpenRouter spend cap (resetting at 6am local time) — once capped, they sleep where they are until morning. Frontier casts burn through `$3` quickly (especially in the Library); raise everyone's cap with `python houseshare.py setup --budget 10`, edit `daily_budget` in `data/homes/<id>/profile.json` per resident (no restart needed), check spend with `python houseshare.py status`, or raise `pace_seconds` in `data/settings.json` to slow the pace.
+
 - **Full setup, CLI flags, archived replay (`view`), debriefs, visiting MCP agents, memory & tests:** [RUNNING.md](RUNNING.md)
 - **System architecture & roadmap:** [ARCHITECTURE.md](ARCHITECTURE.md)
 - **Write-up & pilot findings:** [merkwelt.org/houseshare](https://merkwelt.org/houseshare/)
